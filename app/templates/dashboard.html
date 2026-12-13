@@ -356,11 +356,7 @@
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10m6 10V4m6 16v-7m4 7V8"/></svg>
         Top vs Bottom
       </a>
-      <a href="#compare" data-view="compare">
-    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10m6 10V4m6 16v-7m4 7V8"/></svg>
-    Compare
-  </a>
-  <a href="#followers" data-view="followers">
+      <a href="#followers" data-view="followers">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1"/><circle cx="9" cy="7" r="3.2"/><path d="M22 19v-1a4 4 0 0 0-3-3.8M16.5 4.2a3.2 3.2 0 0 1 0 5.6"/></svg>
         Followers {% if d.followers.gain_7d is not none %}<span class="count">{{ d.followers.gain_7d }}</span>{% endif %}
       </a>
@@ -1056,6 +1052,10 @@
     Reels
   </a>
   {% if engage %}
+  <a href="#compare" data-view="compare">
+    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10m6 10V4m6 16v-7m4 7V8"/></svg>
+    Compare
+  </a>
   <a href="#followers" data-view="followers">
     <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1"/><circle cx="9" cy="7" r="3.2"/><path d="M22 19v-1a4 4 0 0 0-3-3.8"/></svg>
     Followers
