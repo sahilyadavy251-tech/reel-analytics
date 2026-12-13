@@ -250,17 +250,38 @@
   .check{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-2)}
   .check input{width:16px;height:16px;min-height:0;accent-color:var(--accent)}
 
-  /* ---------- APK shell: bottom tabs, no rail, kisi bhi width par ---------- */
-  .app-mode .rail{display:none}
-  .app-mode .app{grid-template-columns:minmax(0,1fr)}
-  .app-mode .tabbar{display:grid}
-  .app-mode .content{padding:14px 14px calc(96px + env(safe-area-inset-bottom))}
-  .app-mode .topbar{padding:10px 14px}
-  .app-mode .kpis{gap:10px}
-  .app-mode .kpi .value{font-size:26px}
-  .app-mode .grid-2{grid-template-columns:minmax(0,1fr)}
-  .app-mode .obs{grid-template-columns:minmax(0,1fr)}
-  .app-mode .section-head p{font-size:12px}
+  /* ---------- APK shell ----------
+     WebView me position:fixed bottom bar kabhi-kabhi fold ke neeche chala
+     jata hai. Isliye app-mode me shell flex hai: main khud scroll karta hai
+     aur tabbar normal flow me neeche baitha rehta hai - hamesha dikhta hai. */
+  html.app-mode, html.app-mode body{height:100%;overflow:hidden}
+  html.app-mode body{display:flex;flex-direction:column}
+  html.app-mode .app{flex:1 1 auto;min-height:0;display:block;overflow:hidden}
+  html.app-mode main{height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain}
+  html.app-mode .rail{display:none}
+  html.app-mode .topbar{position:sticky;top:0;flex-wrap:wrap;gap:8px;padding:10px 14px}
+  html.app-mode .topbar > div:first-child{min-width:0;flex:1 1 100%}
+  html.app-mode .toolbar{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px}
+  html.app-mode .toolbar form{margin:0;min-width:0}
+  html.app-mode select.ctl{max-width:none;width:100%}
+  html.app-mode .btn{justify-content:center;white-space:nowrap}
+  html.app-mode .content{padding:14px 14px 22px}
+  html.app-mode .kpis{gap:10px}
+  html.app-mode .kpi{padding:13px}
+  html.app-mode .kpi .value{font-size:26px;letter-spacing:-.025em}
+  html.app-mode .grid-2{grid-template-columns:minmax(0,1fr)}
+  html.app-mode .obs{grid-template-columns:minmax(0,1fr)}
+  html.app-mode .section-head p{font-size:12px}
+  html.app-mode .card{border-radius:12px}
+  html.app-mode .tabbar{
+    display:grid;position:static;flex:0 0 auto;
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    border-top:1px solid var(--line);
+    background:var(--panel);
+    padding:6px 4px calc(6px + env(safe-area-inset-bottom));
+  }
+  html.app-mode .tabbar a{padding:7px 2px;gap:4px;font-size:10.5px}
+  html.app-mode .tabbar .ico{width:19px;height:19px}
 
   /* ---------- mobile ---------- */
   .tabbar{display:none}
@@ -283,7 +304,6 @@
     .kpis{gap:10px}
   }
   @media (min-width:861px){ .tabbar{display:none} }
-  .app-mode .tabbar{display:grid}
   @media (min-width:1500px){ :root{--rail:268px} .content{padding:26px 34px 90px} }
 
   /* ---------- print ---------- */
