@@ -348,6 +348,34 @@ def build_dashboard(session: Session, limit: int = 60, account_id: str | None = 
         "delta_pct": delta,
     }
 
+    # ---- follower growth (account-level daily rows se) ----
+    series: list[dict[str, Any]] = []
+    prev_followers: int | None = None
+    for row in daily:
+        value = row.get("followers")
+        if value is None:
+            continue
+        delta = None if prev_followers is None else value - prev_followers
+        series.append({"date": row["date"], "followers": value, "delta": delta})
+        prev_followers = value
+
+    last7 = [s for s in series if date.fromisoformat(s["date"]) >= w1_start]
+    gain_7d = None
+    if len(last7) >= 2:
+        gain_7d = last7[-1]["followers"] - last7[0]["followers"]
+    deltas = [s["delta"] for s in series if s["delta"] is not None]
+    best_day = max(series, key=lambda s: s["delta"] or 0, default=None) if deltas else None
+    worst_day = min(series, key=lambda s: s["delta"] or 0, default=None) if deltas else None
+
+    followers_block = {
+        "series": series[-60:],
+        "gain_7d": gain_7d,
+        "best_day": best_day,
+        "worst_day": worst_day,
+        "avg_daily": round(statistics.mean(deltas), 1) if deltas else None,
+        "days": len(series),
+    }
+
     eng_rates = [r["eng_rate"] for r in rows if r["eng_rate"] is not None]
     last_sync = session.execute(select(SyncLog).order_by(SyncLog.id.desc()).limit(1)).scalars().first()
 
@@ -386,6 +414,7 @@ def build_dashboard(session: Session, limit: int = 60, account_id: str | None = 
         "trend": trend,
         "reels": rows,
         "charts": {"bars": bars, "scatter": scatter, "daily": daily},
+        "followers": followers_block,
         "observations": _observations(rows, stats, trend, followers),
         "last_sync": (
             {

@@ -275,7 +275,7 @@
   html.app-mode .card{border-radius:12px}
   html.app-mode .tabbar{
     display:grid;position:static;flex:0 0 auto;
-    grid-template-columns:repeat(4,minmax(0,1fr));
+    grid-template-columns:repeat(5,minmax(0,1fr));
     border-top:1px solid var(--line);
     background:var(--panel);
     padding:6px 4px calc(6px + env(safe-area-inset-bottom));
@@ -291,7 +291,7 @@
     .topbar{padding:10px 14px}
     .content{padding:16px 14px 96px}
     .tabbar{
-      display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;z-index:40;
+      display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:40;
       background:color-mix(in srgb,var(--panel) 92%,transparent);
       backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
       border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom));
@@ -340,6 +340,10 @@
         Reels <span class="count">{{ d.kpi.reels_tracked }}</span>
       </a>
       {% if engage %}
+      <a href="#followers" data-view="followers">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1"/><circle cx="9" cy="7" r="3.2"/><path d="M22 19v-1a4 4 0 0 0-3-3.8M16.5 4.2a3.2 3.2 0 0 1 0 5.6"/></svg>
+        Followers {% if d.followers.gain_7d is not none %}<span class="count">{{ d.followers.gain_7d }}</span>{% endif %}
+      </a>
       <a href="#comments" data-view="comments">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 15a3 3 0 0 1-3 3H8l-4 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v9Z"/></svg>
         Comments {% if comments %}<span class="count">{{ comments | length }}</span>{% endif %}
@@ -657,6 +661,102 @@
         </div>
       </section>
 
+
+      <!-- ================= FOLLOWERS ================= -->
+      <section class="view" id="view-followers" role="tabpanel" aria-labelledby="t-followers">
+
+        <div class="kpis section">
+          <div class="kpi">
+            <div class="label">Followers ab</div>
+            <div class="value">{{ d.kpi.followers | compact }}</div>
+            <div class="foot">@{{ d.account.username or '—' }}</div>
+          </div>
+          <div class="kpi">
+            <div class="label">7 din me aaye</div>
+            <div class="value{% if d.followers.gain_7d is none %} dim{% endif %}">
+              {% if d.followers.gain_7d is not none %}{{ '+' if d.followers.gain_7d >= 0 }}{{ d.followers.gain_7d | num }}{% else %}—{% endif %}
+            </div>
+            <div class="foot">net change</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Roz ka average</div>
+            <div class="value{% if d.followers.avg_daily is none %} dim{% endif %}">
+              {{ ('+' ~ d.followers.avg_daily) if d.followers.avg_daily is not none else '—' }}
+            </div>
+            <div class="foot">{{ d.followers.days }} din ka data</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Sabse achha din</div>
+            <div class="value{% if not d.followers.best_day %} dim{% endif %}" style="font-size:22px">
+              {% if d.followers.best_day %}+{{ d.followers.best_day.delta | num }}{% else %}—{% endif %}
+            </div>
+            <div class="foot">
+              {% if d.followers.best_day %}{{ d.followers.best_day.date }}{% else %}data nahi{% endif %}
+            </div>
+          </div>
+        </div>
+
+        <div class="card pad0 section">
+          <div class="card-head">
+            <div><h3>Roz kitne follower aaye</h3><p>Har bar us din ka net change — bar upar = aaye, neeche = gaye</p></div>
+          </div>
+          <div class="card-body">
+            <div class="chart" id="followers-chart" role="img" aria-label="Roz ke follower change ka chart"></div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card pad0">
+            <div class="card-head"><div><h3>Date wise followers</h3><p>Jis din ka snapshot hai, us din ka total</p></div></div>
+            <div class="tablewrap" style="max-height:420px">
+              <table>
+                <thead><tr><th scope="col">Date</th><th scope="col">Followers</th><th scope="col">Change</th></tr></thead>
+                <tbody>
+                  {% for row in d.followers.series | reverse %}
+                  <tr>
+                    <td style="text-align:left">{{ row.date }}</td>
+                    <td>{{ row.followers | num }}</td>
+                    <td class="{{ 'up' if (row.delta or 0) >= 0 else 'down' }}">
+                      {% if row.delta is not none %}{{ '+' if row.delta >= 0 }}{{ row.delta | num }}{% else %}—{% endif %}
+                    </td>
+                  </tr>
+                  {% endfor %}
+                  {% if not d.followers.series %}
+                  <tr><td colspan="3" class="empty"><strong>Data nahi</strong>Sync chalne ke baad roz ka follower count yahan aayega.</td></tr>
+                  {% endif %}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="stack">
+            <div class="card pad0">
+              <div class="card-head"><div><h3>Kaun follow kiya</h3><p>Verified ya bade accounts</p></div></div>
+              <div class="card-body" style="font-size:12.5px;color:var(--muted);line-height:1.6">
+                <p style="margin:0 0 8px"><b style="color:var(--ink)">Ye API se nahi milta.</b>
+                  Instagram ka official API follower ki list deta hi nahi — na naam, na username, na verified badge,
+                  na kisi follower ke apne followers ka count.</p>
+                <p style="margin:0 0 8px">Isliye "kaun aaya" aur "verified follower aaya kya" yahan nahi dikha sakte.
+                  Jo apps ye dikhati hain wo scraping karti hain — account ban ka seedha rasta hai.</p>
+                <p style="margin:0">Jo cheez <b style="color:var(--ink)">mil sakti hai</b>: aggregate audience —
+                  age, gender, city (permission ke saath). Bolo to wo add kar doon.</p>
+              </div>
+            </div>
+
+            <div class="card pad0">
+              <div class="card-head"><div><h3>Sabse kamzor din</h3></div></div>
+              <div class="card-body" style="font-size:12.5px;color:var(--muted)">
+                {% if d.followers.worst_day %}
+                  <div style="font-size:22px;font-weight:700;color:var(--ink)">
+                    {{ d.followers.worst_day.delta | num }}</div>
+                  <div>{{ d.followers.worst_day.date }} par</div>
+                {% else %}—{% endif %}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {% if engage %}
       <!-- ================= COMMENTS ================= -->
       <section class="view" id="view-comments" role="tabpanel" aria-labelledby="t-comments">
@@ -795,6 +895,10 @@
     Reels
   </a>
   {% if engage %}
+  <a href="#followers" data-view="followers">
+    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1"/><circle cx="9" cy="7" r="3.2"/><path d="M22 19v-1a4 4 0 0 0-3-3.8"/></svg>
+    Followers
+  </a>
   <a href="#comments" data-view="comments">
     <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 15a3 3 0 0 1-3 3H8l-4 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v9Z"/></svg>
     Comments
@@ -812,6 +916,7 @@
   var bars = {{ d.charts.bars | tojson }};
   var scatter = {{ d.charts.scatter | tojson }};
   var daily = {{ d.charts.daily | tojson }};
+  var followerSeries = {{ d.followers.series | tojson }};
   var NS = "http://www.w3.org/2000/svg";
   var root = getComputedStyle(document.documentElement);
   function tok(n, f){ return (root.getPropertyValue(n) || f).trim(); }
@@ -822,7 +927,7 @@
     muted: tok("--muted","#69747f"), good: tok("--good","#0f766e"),
     panel: tok("--panel","#fff")
   };
-  var TITLES = {overview:"Overview", reels:"Reels", comments:"Comments", automations:"Automations"};
+  var TITLES = {overview:"Overview", reels:"Reels", followers:"Followers", comments:"Comments", automations:"Automations"};
 
   function el(tag, attrs, text){
     var n = document.createElementNS(NS, tag);
@@ -984,10 +1089,41 @@
     host.appendChild(svg);
   }
 
+  function drawFollowers(host, rows){
+    if (!host) return;
+    host.textContent = "";
+    var pts = (rows || []).filter(function(r){ return r.delta !== null && r.delta !== undefined; });
+    if (!pts.length){ host.textContent = "Abhi do din ka data chahiye — ek sync ke baad aayega."; return; }
+    var W = 900, H = 240, P = {t:16, r:8, b:26, l:40};
+    var maxAbs = Math.max.apply(null, pts.map(function(p){ return Math.abs(p.delta); })) || 1;
+    var svg = el("svg", {viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none"});
+    var iw = W - P.l - P.r, ih = H - P.t - P.b, bw = iw / pts.length;
+    var zero = P.t + ih / 2;
+
+    svg.appendChild(el("line", {x1: P.l, x2: W - P.r, y1: zero, y2: zero, stroke: C.line, "stroke-width": 1}));
+    svg.appendChild(el("text", {x: P.l - 6, y: zero + 3.5, "text-anchor": "end", "font-size": 9, fill: C.faint}, "0"));
+
+    pts.forEach(function(p, i){
+      var x = P.l + i * bw + bw * 0.2, w = Math.max(2, bw * 0.6);
+      var hgt = Math.max(1, (Math.abs(p.delta) / maxAbs) * (ih / 2 - 6));
+      var y = p.delta >= 0 ? zero - hgt : zero;
+      var r = el("rect", {x: x, y: y, width: w, height: hgt, rx: 2,
+        fill: p.delta >= 0 ? C.good : "#b42318", opacity: p.delta >= 0 ? .85 : .75});
+      r.appendChild(el("title", {}, p.date + " · " + (p.delta >= 0 ? "+" : "") + p.delta));
+      svg.appendChild(r);
+      if (pts.length <= 12 || i % Math.ceil(pts.length / 8) === 0){
+        svg.appendChild(el("text", {x: x + w/2, y: H - 8, "text-anchor": "middle",
+          "font-size": 9, fill: C.faint}, p.date.slice(5)));
+      }
+    });
+    host.appendChild(svg);
+  }
+
   function drawAll(){
     drawSpark(document.getElementById("spark-views"), daily);
     drawBars(document.getElementById("bars"), bars, "views");
     drawScatter(document.getElementById("scatter"), scatter);
+    drawFollowers(document.getElementById("followers-chart"), followerSeries);
   }
 
   var sv = document.getElementById("seg-views"), sr = document.getElementById("seg-reach");
