@@ -1,0 +1,19 @@
+name: keep-alive
+
+# Render free plan 15 min inactivity ke baad so jata hai.
+# Ye workflow har 10 minute me /health ping karta hai taaki app jagti rahe.
+# Public repo hone ki wajah se Actions minutes unlimited hain.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping app
+        run: |
+          curl -fsS -m 60 "https://reel-analytics.onrender.com/health" \
+            && echo "awake" || echo "ping failed (agla try 10 min baad)"
