@@ -12,7 +12,8 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-from .models import Account, AccountDaily, Media, MediaSnapshot, SyncLog
+from .models import (Account, AccountDailyMetric, AppState, Media, MediaSnapshot,
+                     SyncLog)
 
 CAPTIONS = [
     "3 mistakes jo har naye creator karta hai",
@@ -46,7 +47,7 @@ CAPTIONS = [
 
 def seed_mock(session: Session, reels: int = 26, days: int = 60, reset: bool = True) -> dict:
     if reset:
-        for model in (MediaSnapshot, Media, AccountDaily, Account, SyncLog):
+        for model in (MediaSnapshot, Media, AccountDailyMetric, Account, SyncLog, AppState):
             session.execute(delete(model))
         session.commit()
 
@@ -124,7 +125,8 @@ def seed_mock(session: Session, reels: int = 26, days: int = 60, reset: bool = T
         followers += rnd.randint(-6, 22)
         views = int(rnd.uniform(1800, 9200) * (1.25 if d < 7 else 1.0))
         session.merge(
-            AccountDaily(
+            AccountDailyMetric(
+                account_id="17841400000000000",
                 date=day,
                 views=views,
                 reach=int(views * rnd.uniform(0.5, 0.8)),
@@ -134,6 +136,7 @@ def seed_mock(session: Session, reels: int = 26, days: int = 60, reset: bool = T
             )
         )
 
+    session.merge(AppState(key="active_ig_user_id", value="17841400000000000"))
     session.merge(
         SyncLog(
             started_at=now - timedelta(seconds=40),

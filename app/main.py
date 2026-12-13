@@ -81,7 +81,10 @@ def _scheduled_sync() -> None:
 
 def connection_state(session) -> dict:
     row = session.get(TokenStore, 1)
-    account = session.execute(select(Account)).scalars().first()
+    active = active_account_id(session)
+    account = session.get(Account, active) if active else None
+    if account is None:
+        account = session.execute(select(Account)).scalars().first()
     oauth_token = bool(row and row.access_token)
     env_token = bool(settings.ig_access_token)
     source = "oauth" if oauth_token else ("env" if env_token else None)

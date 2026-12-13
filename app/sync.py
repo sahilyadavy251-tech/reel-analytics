@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .db import SessionLocal
 from .ig_client import IGClient, IGError
-from .models import (Account, AccountDaily, AppState, IGAccount, Media, MediaSnapshot,
-                     SyncLog, TokenStore)
+from .models import (Account, AccountDailyMetric, AppState, IGAccount, Media,
+                     MediaSnapshot, SyncLog, TokenStore)
 
 SYNC_LOCK = threading.Lock()
 
@@ -206,7 +206,10 @@ def run_sync(
 
             try:
                 account_ins = client.account_insights()
-                row = session.get(AccountDaily, today) or AccountDaily(date=today)
+                row = (
+                    session.get(AccountDailyMetric, (account_id, today))
+                    or AccountDailyMetric(account_id=account_id, date=today)
+                )
                 for key, attr in (
                     ("views", "views"),
                     ("reach", "reach"),

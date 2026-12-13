@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import Account, AccountDaily, Media, MediaSnapshot, SyncLog
+from .models import Account, AccountDailyMetric, Media, MediaSnapshot, SyncLog
 
 
 def _num(value: Any) -> float | None:
@@ -145,11 +145,14 @@ def _decorate(rows: list[dict[str, Any]], followers: int | None) -> dict[str, An
     }
 
 
-def _daily(session: Session, days: int = 30) -> list[dict[str, Any]]:
+def _daily(session: Session, days: int = 30, account_id: str | None = None) -> list[dict[str, Any]]:
     since = date.today() - timedelta(days=days)
+    stmt = select(AccountDailyMetric).where(AccountDailyMetric.date >= since)
+    if account_id:
+        stmt = stmt.where(AccountDailyMetric.account_id == account_id)
     rows = (
         session.execute(
-            select(AccountDaily).where(AccountDaily.date >= since).order_by(AccountDaily.date)
+            stmt.order_by(AccountDailyMetric.date)
         )
         .scalars()
         .all()
@@ -275,12 +278,15 @@ def _observations(
 
 
 def build_dashboard(session: Session, limit: int = 60, account_id: str | None = None) -> dict[str, Any]:
-    account = session.execute(select(Account)).scalars().first()
+    if account_id:
+        account = session.get(Account, account_id)
+    else:
+        account = session.execute(select(Account)).scalars().first()
     followers = account.followers_count if account else None
 
     rows = load_reels(session, limit=limit, account_id=account_id)
     stats = _decorate(rows, followers)
-    daily = _daily(session, days=30)
+    daily = _daily(session, days=30, account_id=account_id)
 
     today = date.today()
     w1_start, w1_end = today - timedelta(days=6), today

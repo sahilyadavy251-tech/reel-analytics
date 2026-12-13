@@ -112,3 +112,17 @@ class AppState(Base):
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[str | None] = mapped_column(Text)
+
+
+class AccountDailyMetric(Base):
+    """Per-account daily numbers - ek account doosre ka data overwrite na kare."""
+
+    __tablename__ = "account_daily_metric"
+
+    account_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    views: Mapped[int | None] = mapped_column(Integer)
+    reach: Mapped[int | None] = mapped_column(Integer)
+    profile_views: Mapped[int | None] = mapped_column(Integer)
+    follower_count: Mapped[int | None] = mapped_column(Integer)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime)
