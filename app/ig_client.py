@@ -148,6 +148,44 @@ class IGClient:
 
         return None
 
+    def list_accounts(self) -> list[dict[str, Any]]:
+        """Token jitne Instagram accounts tak pahunch sakta hai."""
+        found: dict[str, dict[str, Any]] = {}
+
+        if "facebook.com" in self.host:
+            try:
+                data = self._request(
+                    "me/assigned_instagram_accounts", {"fields": "id,username", "limit": 50}
+                )
+                for row in data.get("data") or []:
+                    if row.get("id"):
+                        found[str(row["id"])] = {
+                            "id": str(row["id"]),
+                            "username": row.get("username"),
+                        }
+            except IGError:
+                pass
+
+            try:
+                pages = self._request(
+                    "me/accounts",
+                    {"fields": "instagram_business_account{id,username}", "limit": 50},
+                )
+                for page in pages.get("data") or []:
+                    ig = page.get("instagram_business_account") or {}
+                    if ig.get("id"):
+                        found[str(ig["id"])] = {
+                            "id": str(ig["id"]),
+                            "username": ig.get("username"),
+                        }
+            except IGError:
+                pass
+
+        if not found and self.ig_user_id:
+            found[self.ig_user_id] = {"id": self.ig_user_id, "username": None}
+
+        return list(found.values())
+
     @property
     def user_path(self) -> str:
         if not self.ig_user_id:

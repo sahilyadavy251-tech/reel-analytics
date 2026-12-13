@@ -6,13 +6,14 @@ import threading
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import SessionLocal
 from .ig_client import IGClient, IGError
-from .models import Account, AccountDaily, Media, MediaSnapshot, SyncLog, TokenStore
+from .models import (Account, AccountDaily, AppState, IGAccount, Media, MediaSnapshot,
+                     SyncLog, TokenStore)
 
 SYNC_LOCK = threading.Lock()
 
@@ -44,6 +45,14 @@ def _dt(value: Any) -> datetime | None:
         return None
 
 
+def active_account_id(session: Session) -> str | None:
+    """UI se chuna hua account, warna .env ka IG_USER_ID."""
+    row = session.get(AppState, "active_ig_user_id")
+    if row and row.value:
+        return row.value
+    return settings.ig_user_id or None
+
+
 def get_client(session: Session) -> IGClient:
     token = settings.ig_access_token
     stored = session.get(TokenStore, 1)
@@ -51,7 +60,7 @@ def get_client(session: Session) -> IGClient:
         token = stored.access_token
     return IGClient(
         token,
-        ig_user_id=settings.ig_user_id or None,
+        ig_user_id=active_account_id(session),
         host=settings.ig_host,
         version=settings.ig_api_version,
         app_id=settings.ig_app_id or None,
@@ -82,12 +91,15 @@ def maybe_refresh_token(session: Session, client: IGClient) -> str | None:
     return "Access token refreshed"
 
 
-def _upsert_media(session: Session, item: dict[str, Any], now: datetime) -> Media:
+def _upsert_media(session: Session, item: dict[str, Any], now: datetime,
+                  account_id: str | None = None) -> Media:
     media_id = str(item.get("id"))
     media = session.get(Media, media_id)
     if media is None:
         media = Media(id=media_id, first_seen_at=now)
 
+    if account_id:
+        media.account_id = account_id
     media.product_type = (item.get("media_product_type") or media.product_type or "").upper() or None
     media.media_type = item.get("media_type") or media.media_type
     media.caption = item.get("caption") or ""
@@ -139,8 +151,24 @@ def run_sync(
             today = date.today()
             now = datetime.utcnow()
 
+            # jo purane rows bina account ke hain, unhe isi account ka maan lete hain
+            session.execute(
+                update(Media).where(Media.account_id.is_(None)).values(account_id=account_id)
+            )
+            session.commit()
+
+            for known in client.list_accounts():
+                session.merge(
+                    IGAccount(
+                        id=str(known["id"]),
+                        username=known.get("username"),
+                        last_seen_at=now,
+                    )
+                )
+            session.commit()
+
             for item in items:
-                media = _upsert_media(session, item, now)
+                media = _upsert_media(session, item, now, account_id=account_id)
                 session.commit()
 
                 if (media.product_type or "") != "REELS":

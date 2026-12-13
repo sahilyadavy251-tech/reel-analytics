@@ -94,6 +94,16 @@
       {% if conn.mock %}<span class="chip">demo data</span>{% endif %}
     </div>
     <div class="actions">
+      {% if accounts | length > 1 %}
+      <form method="post" action="/account" style="margin:0">
+        <select name="ig_account_id" onchange="this.form.submit()"
+                style="font-size:13px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:#fff;max-width:190px">
+          {% for a in accounts %}
+          <option value="{{ a.id }}" {% if a.id == active_id %}selected{% endif %}>@{{ a.username or a.id }}</option>
+          {% endfor %}
+        </select>
+      </form>
+      {% endif %}
       {% if conn.connected %}
         <form method="post" action="/sync" style="margin:0">
           <button class="btn" type="submit">Ab sync karein</button>
@@ -104,6 +114,7 @@
       {% else %}
         <a class="btn primary" href="/connect">Instagram se connect karein</a>
       {% endif %}
+      <a class="btn ghost" href="/connect">+ Account jodein</a>
     </div>
   </header>
 

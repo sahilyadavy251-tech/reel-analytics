@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from . import oauth
 from .analytics import build_dashboard
@@ -19,8 +19,8 @@ from .config import settings
 from .db import SessionLocal, init_db
 from .ig_client import IGError
 from .mock import seed_mock
-from .models import Account, Media, TokenStore
-from .sync import run_sync
+from .models import Account, AppState, IGAccount, Media, TokenStore
+from .sync import active_account_id, run_sync
 
 BASE_DIR = Path(__file__).parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
@@ -193,8 +193,11 @@ async def dashboard(request: Request, connected: int = 0, syncing: int = 0, erro
     with SessionLocal() as session:
         if settings.mock and session.execute(select(Media.id).limit(1)).first() is None:
             seed_mock(session)
-        data = build_dashboard(session)
+        active = active_account_id(session)
+        data = build_dashboard(session, account_id=active)
         conn = connection_state(session)
+        accounts = session.execute(select(IGAccount).order_by(IGAccount.username)).scalars().all()
+        accounts = [{"id": a.id, "username": a.username} for a in accounts]
 
     return templates.TemplateResponse(
         request=request,
@@ -206,6 +209,8 @@ async def dashboard(request: Request, connected: int = 0, syncing: int = 0, erro
             "syncing": bool(syncing) or _sync_state["running"],
             "error": error,
             "redirect_uri": _redirect_uri(request),
+            "accounts": accounts,
+            "active_id": active,
         },
     )
 
@@ -266,6 +271,26 @@ async def callback(request: Request, code: str | None = None, state: str | None 
             pass
 
     return RedirectResponse("/?connected=1", status_code=303)
+
+
+@app.post("/account")
+async def switch_account(request: Request):
+    """Dashboard ke dropdown se doosra Instagram account chunna."""
+    form = await request.form()
+    new_id = (form.get("ig_account_id") or "").strip()
+    if new_id:
+        with SessionLocal() as session:
+            old_id = active_account_id(session)
+            if old_id:
+                session.execute(
+                    update(Media).where(Media.account_id.is_(None)).values(account_id=old_id)
+                )
+            row = session.get(AppState, "active_ig_user_id") or AppState(key="active_ig_user_id")
+            row.value = new_id
+            session.merge(row)
+            session.commit()
+        start_sync()  # naye account ka data turant khींchne lagta hai
+    return RedirectResponse("/?syncing=1", status_code=303)
 
 
 @app.post("/disconnect")

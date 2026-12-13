@@ -41,12 +41,14 @@ def _short(text: str | None, n: int = 70) -> str:
     return text if len(text) <= n else text[: n - 1].rstrip() + "…"
 
 
-def load_reels(session: Session, limit: int = 60) -> list[dict[str, Any]]:
+def load_reels(session: Session, limit: int = 60, account_id: str | None = None) -> list[dict[str, Any]]:
     """Newest reels with their latest snapshot."""
+    stmt = select(Media).where(Media.product_type == "REELS")
+    if account_id:
+        stmt = stmt.where(Media.account_id == account_id)
     media_rows = (
         session.execute(
-            select(Media)
-            .where(Media.product_type == "REELS")
+            stmt
             .order_by(Media.posted_at.desc().nullslast())
             .limit(limit)
         )
@@ -272,11 +274,11 @@ def _observations(
     return out
 
 
-def build_dashboard(session: Session, limit: int = 60) -> dict[str, Any]:
+def build_dashboard(session: Session, limit: int = 60, account_id: str | None = None) -> dict[str, Any]:
     account = session.execute(select(Account)).scalars().first()
     followers = account.followers_count if account else None
 
-    rows = load_reels(session, limit=limit)
+    rows = load_reels(session, limit=limit, account_id=account_id)
     stats = _decorate(rows, followers)
     daily = _daily(session, days=30)
 

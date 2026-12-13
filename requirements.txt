@@ -3,6 +3,7 @@ uvicorn[standard]>=0.29
 sqlalchemy>=2.0
 httpx>=0.27
 jinja2>=3.1
+python-multipart>=0.0.9
 apscheduler>=3.10
 python-dotenv>=1.0
 psycopg[binary]>=3.1   # sirf Postgres (Neon/Supabase) use karne par

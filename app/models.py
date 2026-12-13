@@ -25,6 +25,7 @@ class Media(Base):
     __tablename__ = "media"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    account_id: Mapped[str | None] = mapped_column(String(64), index=True)
     product_type: Mapped[str | None] = mapped_column(String(32))  # REELS / FEED / STORY / AD
     media_type: Mapped[str | None] = mapped_column(String(32))  # VIDEO / IMAGE / CAROUSEL_ALBUM
     caption: Mapped[str | None] = mapped_column(Text)
@@ -93,3 +94,21 @@ class SyncLog(Base):
     status: Mapped[str | None] = mapped_column(String(32))  # running / ok / error
     message: Mapped[str | None] = mapped_column(Text)
     reels_synced: Mapped[int | None] = mapped_column(Integer)
+
+
+class IGAccount(Base):
+    """Token jitne Instagram accounts dekh sakta hai, unki list."""
+
+    __tablename__ = "ig_account"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    username: Mapped[str | None] = mapped_column(String(128))
+    followers_count: Mapped[int | None] = mapped_column(Integer)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class AppState(Base):
+    __tablename__ = "app_state"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str | None] = mapped_column(Text)
