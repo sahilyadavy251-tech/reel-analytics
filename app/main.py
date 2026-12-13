@@ -265,10 +265,8 @@ async def callback(request: Request, code: str | None = None, state: str | None 
         if tokens.get("ig_user_id") and not settings.ig_user_id:
             settings.ig_user_id = tokens["ig_user_id"]
 
-        try:
-            run_sync(session)
-        except Exception:  # noqa: BLE001 - connected even if the first pull fails
-            pass
+    # pehla sync background me chalta hai, warna callback page hang ho jata hai
+    start_sync()
 
     return RedirectResponse("/?connected=1", status_code=303)
 
