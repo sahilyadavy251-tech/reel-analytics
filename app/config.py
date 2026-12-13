@@ -102,7 +102,9 @@ class Settings:
     def cookie_secure(self) -> bool:
         """Secure cookies whenever the app is actually served over HTTPS."""
         base = self.public_base_url or ""
-        return base.startswith("https://") or (self.is_production and not self.uses_localhost)
+        if base:
+            return base.startswith("https://")
+        return self.is_production
 
     @property
     def uses_localhost(self) -> bool:

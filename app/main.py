@@ -40,6 +40,10 @@ PUBLIC_PATHS = {"/health", "/favicon.ico"}
 STALE_SYNC_SECONDS = 15 * 60
 SYNC_STATE_KEY = "sync_state"
 
+# Double-submit CSRF: the token lives in a cookie and in a hidden form field.
+CSRF_COOKIE = "ra_csrf"
+CSRF_FIELD = "csrf"
+
 
 # --------------------------------------------------------------- formatting
 def _num(value):
@@ -266,18 +270,21 @@ def _password_ok(request: Request) -> bool:
     return secrets.compare_digest(password, settings.dashboard_password)
 
 
-def _same_origin(request: Request) -> bool:
-    """Cheap CSRF guard for the form POSTs.
+def _csrf_token(request: Request) -> str:
+    """Token for this browser: reused from the cookie, or freshly minted."""
+    return request.cookies.get(CSRF_COOKIE) or secrets.token_urlsafe(24)
 
-    A browser always sends Origin (or at least Referer) on a cross-site form
-    post, so a mismatch means the request came from somewhere else. Requests
-    with neither header are non-browser callers (curl, GitHub Actions).
+
+def _csrf_ok(request: Request, submitted: str | None) -> bool:
+    """Double-submit check: the form field must match the cookie.
+
+    An Origin/Referer comparison was tried first and blocked real users on
+    mobile in-app browsers, which send Origin: null. A token works everywhere
+    and still stops a cross-site form post, because the attacker cannot read
+    the cookie.
     """
-    origin = request.headers.get("origin") or request.headers.get("referer")
-    if not origin:
-        return True
-    host = request.headers.get("host", "")
-    return origin.split("://")[-1].split("/")[0] == host
+    expected = request.cookies.get(CSRF_COOKIE)
+    return bool(expected and submitted) and secrets.compare_digest(expected, submitted)
 
 
 @app.middleware("http")
@@ -287,10 +294,6 @@ async def guard(request: Request, call_next):
     if path not in PUBLIC_PATHS:
         if path == "/sync" and _sync_token_ok(request):
             pass
-        elif request.method not in {"GET", "HEAD", "OPTIONS"} and not _same_origin(request):
-            log.warning("Blocked cross-site %s %s from %s", request.method, path,
-                        request.headers.get("origin"))
-            return JSONResponse({"error": "cross-site request blocked"}, status_code=403)
         elif settings.dashboard_password:
             if not _password_ok(request):
                 return Response(
@@ -327,7 +330,8 @@ async def dashboard(request: Request, connected: int = 0, syncing: int = 0, erro
         accounts = session.execute(select(IGAccount).order_by(IGAccount.username)).scalars().all()
         accounts = [{"id": a.id, "username": a.username} for a in accounts]
 
-    return templates.TemplateResponse(
+    csrf = _csrf_token(request)
+    response = templates.TemplateResponse(
         request=request,
         name="dashboard.html",
         context={
@@ -339,8 +343,15 @@ async def dashboard(request: Request, connected: int = 0, syncing: int = 0, erro
             "redirect_uri": _redirect_uri(request),
             "accounts": accounts,
             "active_id": active,
+            "csrf": csrf,
         },
     )
+    if not request.cookies.get(CSRF_COOKIE):
+        response.set_cookie(
+            CSRF_COOKIE, csrf, max_age=7 * 24 * 3600,
+            httponly=True, samesite="lax", secure=settings.cookie_secure,
+        )
+    return response
 
 
 def _redirect_uri(request: Request) -> str:
@@ -423,6 +434,8 @@ async def callback(request: Request, code: str | None = None, state: str | None 
 async def switch_account(request: Request):
     """Dashboard ke dropdown se doosra Instagram account chunna."""
     form = await request.form()
+    if not _csrf_ok(request, form.get(CSRF_FIELD)):
+        return JSONResponse({"error": "csrf token missing or invalid"}, status_code=403)
     new_id = (form.get("ig_account_id") or "").strip()
     if not new_id:
         return RedirectResponse("/", status_code=303)
@@ -439,7 +452,10 @@ async def switch_account(request: Request):
 
 
 @app.post("/disconnect")
-async def disconnect():
+async def disconnect(request: Request):
+    form = await request.form()
+    if not _csrf_ok(request, form.get(CSRF_FIELD)):
+        return JSONResponse({"error": "csrf token missing or invalid"}, status_code=403)
     with SessionLocal() as session:
         row = session.get(TokenStore, 1)
         if row:
@@ -452,6 +468,10 @@ async def disconnect():
 
 @app.post("/sync")
 async def sync_post(request: Request):
+    if not _sync_token_ok(request):
+        form = await request.form()
+        if not _csrf_ok(request, form.get(CSRF_FIELD)):
+            return JSONResponse({"error": "csrf token missing or invalid"}, status_code=403)
     started = start_sync()
     if "application/json" in (request.headers.get("accept") or ""):
         return JSONResponse({"started": started, "running": True})
