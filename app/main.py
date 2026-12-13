@@ -139,6 +139,9 @@ def _sync_token_ok(request: Request) -> bool:
 # State is kept in the database, not in memory, so a redeploy or a second
 # process does not lose track of a running sync.
 _sync_guard = threading.Lock()
+# Ye flag sirf is process ke liye hai: thread zinda hai ya nahi. DB ka flag
+# akela bharosemand nahi tha (process marne par "running" pada reh jata tha).
+_worker_alive = {"value": False}
 
 
 def _read_sync_state() -> dict:
@@ -167,6 +170,12 @@ def sync_running() -> bool:
     state = _read_sync_state()
     if not state.get("running"):
         return False
+    if not _worker_alive["value"]:
+        # Is process me koi sync thread nahi chal raha - flag jhooth bol raha hai
+        state["running"] = False
+        _write_sync_state(state)
+        log.info("Sync flag cleared: no worker thread in this process")
+        return False
     started = state.get("started_at")
     if not started:
         return True
@@ -191,6 +200,7 @@ def _sync_worker() -> None:
         log.exception("Background sync crashed")
         result = {"ok": False, "errors": [f"{type(exc).__name__}: {exc}"]}
     finally:
+        _worker_alive["value"] = False
         state = _read_sync_state()
         state["running"] = False
         state["last"] = result
@@ -206,6 +216,7 @@ def start_sync() -> bool:
             {"running": True, "started_at": utcnow().isoformat(timespec="seconds"),
              "last": _read_sync_state().get("last")}
         )
+    _worker_alive["value"] = True
     threading.Thread(target=_sync_worker, daemon=True, name="sync-worker").start()
     return True
 
