@@ -169,6 +169,32 @@ def _daily(session: Session, days: int = 30, account_id: str | None = None) -> l
     ]
 
 
+def _reel_window(
+    rows: list[dict[str, Any]], start: date, end: date
+) -> tuple[int | None, int | None]:
+    """Views/reach ka jod un reels ka jo is window me post hue.
+
+    Fallback tab use hota hai jab Meta account-level views/reach na de -
+    kuch accounts par woh metric milta hi nahi.
+    """
+    views, reach = [], []
+    for r in rows:
+        posted = r.get("posted_at")
+        if not posted:
+            continue
+        try:
+            day = date.fromisoformat(str(posted)[:10])
+        except ValueError:
+            continue
+        if not (start <= day <= end):
+            continue
+        if r.get("views") is not None:
+            views.append(r["views"])
+        if r.get("reach") is not None:
+            reach.append(r["reach"])
+    return (sum(views) if views else None, sum(reach) if reach else None)
+
+
 def _sum_window(daily: list[dict[str, Any]], start: date, end: date, key: str) -> int | None:
     vals = [d[key] for d in daily if d[key] is not None and start <= date.fromisoformat(d["date"]) <= end]
     return sum(vals) if vals else None
@@ -297,6 +323,19 @@ def build_dashboard(session: Session, limit: int = 60, account_id: str | None = 
     reach_7d = _sum_window(daily, w1_start, w1_end, "reach")
     reach_prev = _sum_window(daily, w0_start, w0_end, "reach")
 
+    # Account-level metric na ho to reels ke apne numbers se jod lete hain,
+    # warna dashboard par sirf dash dikhta rehta hai.
+    views_source = "account" if views_7d is not None else None
+    reach_source = "account" if reach_7d is not None else None
+    if views_7d is None:
+        views_7d, _ = _reel_window(rows, w1_start, w1_end)
+        views_prev, _ = _reel_window(rows, w0_start, w0_end)
+        views_source = "reels" if views_7d is not None else None
+    if reach_7d is None:
+        _, reach_7d = _reel_window(rows, w1_start, w1_end)
+        _, reach_prev = _reel_window(rows, w0_start, w0_end)
+        reach_source = "reels" if reach_7d is not None else None
+
     delta = None
     if views_7d is not None and views_prev:
         delta = round((views_7d / views_prev - 1) * 100, 1)
@@ -337,6 +376,8 @@ def build_dashboard(session: Session, limit: int = 60, account_id: str | None = 
             "followers": followers,
             "views_7d": views_7d,
             "reach_7d": reach_7d,
+            "views_7d_source": views_source,
+            "reach_7d_source": reach_source,
             "avg_eng_rate": round(statistics.mean(eng_rates), 2) if eng_rates else None,
             "median_views": stats["median_views"],
             "reels_tracked": len(rows),

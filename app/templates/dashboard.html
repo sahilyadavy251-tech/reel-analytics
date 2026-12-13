@@ -167,7 +167,8 @@
       <div class="label">Views · 7 din</div>
       <div class="value">{{ d.kpi.views_7d | compact }}</div>
       <div class="foot">
-        {% if d.trend.delta_pct is not none %}
+        {% if d.kpi.views_7d_source == 'reels' %}reels ke jod se
+        {% elif d.trend.delta_pct is not none %}
           <span class="{{ 'up' if d.trend.delta_pct >= 0 else 'down' }}">{{ d.trend.delta_pct | signed }}</span> pichhle hafte se
         {% else %}—{% endif %}
       </div>
@@ -175,7 +176,10 @@
     <div class="kpi">
       <div class="label">Reach · 7 din</div>
       <div class="value">{{ d.kpi.reach_7d | compact }}</div>
-      <div class="foot">Pichhla: {{ d.trend.reach_prev_7d | compact }}</div>
+      <div class="foot">
+        {% if d.kpi.reach_7d_source == 'reels' %}reels ke jod se
+        {% else %}Pichhla: {{ d.trend.reach_prev_7d | compact }}{% endif %}
+      </div>
     </div>
     <div class="kpi">
       <div class="label">Avg engagement</div>

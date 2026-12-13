@@ -20,7 +20,6 @@ from .timeutil import utcnow
 log = get_logger(__name__)
 
 SYNC_LOCK = threading.Lock()
-COMMIT_EVERY = 10
 
 
 def _int(value: Any) -> int | None:
@@ -232,31 +231,26 @@ def run_sync(
             )
         session.commit()
 
+        # Har reel apne savepoint me: ek reel fail ho to sirf wahi rollback hota
+        # hai, aur poora sync ek hi transaction me commit hota hai - isliye
+        # dashboard ko kabhi aadha-adhoora data nahi dikhta.
         for item in items:
             try:
-                media = _upsert_media(session, item, now, account_id=account_id)
-                session.commit()
-
-                if (media.product_type or "") != "REELS":
-                    continue
-
-                insights = client.media_insights(media.id)
-                if not insights:
-                    result["errors"].append(f"reel {media.id}: no insights returned")
-                    continue
-
-                _upsert_snapshot(session, media, insights, today)
+                with session.begin_nested():
+                    media = _upsert_media(session, item, now, account_id=account_id)
+                    if (media.product_type or "") != "REELS":
+                        continue
+                    insights = client.media_insights(media.id)
+                    if not insights:
+                        raise IGError("no insights returned")
+                    _upsert_snapshot(session, media, insights, today)
                 processed += 1
                 result["reels"] += 1
-                if processed % COMMIT_EVERY == 0:
-                    session.commit()
             except IGError as exc:
-                session.rollback()
                 log.warning("Reel %s skipped: %s", item.get("id"), exc)
                 result["errors"].append(f"reel {item.get('id')}: {exc}")
                 continue
             except Exception as exc:  # noqa: BLE001 - one bad reel must not kill the sync
-                session.rollback()
                 log.exception("Reel %s failed", item.get("id"))
                 result["errors"].append(f"reel {item.get('id')}: {type(exc).__name__}: {exc}")
                 continue
