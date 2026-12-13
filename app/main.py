@@ -25,7 +25,7 @@ from .ig_client import IGError
 from .logging_setup import get_logger, setup_logging
 from .mock import seed_mock
 from .models import (Account, AppState, AutomationLog, AutomationRule, IGAccount,
-                     IGComment, Media, SyncLog, TokenStore)
+                     IGComment, Media, SyncLog, TokenStore, WebhookEvent)
 from .sync import active_account_id, run_sync, set_active_account
 from . import __version__
 from .timeutil import utcnow
@@ -235,6 +235,12 @@ async def lifespan(app: FastAPI):
                 coalesce=True,
                 max_instances=1,
             )
+            if settings.engage_enabled:
+                scheduler.add_job(drain_events, "interval", minutes=5, id="drain-events",
+                                  replace_existing=True, coalesce=True, max_instances=1)
+                scheduler.add_job(purge_old_comments, "cron", hour=3, minute=30,
+                                  id="purge-comments", replace_existing=True,
+                                  coalesce=True, max_instances=1)
             scheduler.start()
             log.info("Scheduler on: daily sync at %02d:15 %s", settings.sync_hour, settings.sync_tz)
         except Exception:  # noqa: BLE001
@@ -616,23 +622,104 @@ async def webhook_receive(request: Request):
     except ValueError:
         return Response("bad json", status_code=400)
 
-    changes = []
-    for entry in payload.get("entry") or []:
-        for change in entry.get("changes") or []:
-            changes.append(change)
-
-    def _work(items):
-        with SessionLocal() as session:
-            for change in items:
+    # Event pehle database me (idempotent), phir process. Render ka free
+    # instance beech me so sakta hai - thread mar jaye to bhi event bacha
+    # rehta hai aur agla drain use uthata hai.
+    queued = 0
+    with SessionLocal() as session:
+        for entry in payload.get("entry") or []:
+            for change in entry.get("changes") or []:
+                value = change.get("value") or {}
+                ident = value.get("id") or value.get("comment_id") or value.get("mid")
+                field = change.get("field") or "unknown"
+                key = f"{field}:{ident}" if ident else f"{field}:{hashlib.sha1(json.dumps(value, sort_keys=True).encode()).hexdigest()}"
+                session.add(
+                    WebhookEvent(
+                        event_key=key,
+                        field=field,
+                        payload=json.dumps(change, ensure_ascii=False),
+                        status="pending",
+                        attempts=0,
+                        received_at=utcnow(),
+                    )
+                )
                 try:
-                    handle_webhook_event(session, change)
-                except Exception:  # noqa: BLE001 - ek event fail ho to baaki chalein
+                    session.commit()
+                    queued += 1
+                except Exception:  # noqa: BLE001 - duplicate event_key = already seen
                     session.rollback()
-                    log.exception("Webhook event failed")
+                    log.info("Duplicate webhook event ignored: %s", key)
 
-    if changes:
-        threading.Thread(target=_work, args=(changes,), daemon=True, name="webhook-worker").start()
-    return JSONResponse({"received": len(changes)})
+    if queued:
+        threading.Thread(target=drain_events, daemon=True, name="webhook-worker").start()
+    return JSONResponse({"received": queued})
+
+
+def drain_events(limit: int = 25) -> int:
+    """Pending webhook events ko process karo. Cron bhi isi ko hit karta hai."""
+    processed = 0
+    with SessionLocal() as session:
+        rows = session.execute(
+            select(WebhookEvent)
+            .where(WebhookEvent.status == "pending")
+            .order_by(WebhookEvent.id)
+            .limit(limit)
+        ).scalars().all()
+        for row in rows:
+            row.attempts = (row.attempts or 0) + 1
+            try:
+                change = json.loads(row.payload or "{}")
+                handle_webhook_event(session, change)
+                row.status = "done"
+                row.processed_at = utcnow()
+            except Exception as exc:  # noqa: BLE001 - ek event fail ho to baaki chalein
+                session.rollback()
+                row = session.merge(row)
+                row.status = "error" if (row.attempts or 0) >= 3 else "pending"
+                row.detail = f"{type(exc).__name__}: {exc}"[:500]
+                log.exception("Webhook event %s failed", row.event_key)
+            session.merge(row)
+            session.commit()
+            processed += 1
+    if processed:
+        log.info("Drained %s webhook event(s)", processed)
+    return processed
+
+
+@app.post("/tasks/drain")
+async def tasks_drain(request: Request):
+    """Cron ke liye: agar thread mar gaya ho to bache hue events yahan se chalte hain."""
+    if not _sync_token_ok(request):
+        return JSONResponse({"error": "token required"}, status_code=403)
+    return JSONResponse({"processed": drain_events(limit=50)})
+
+
+@app.post("/tasks/purge")
+async def tasks_purge(request: Request):
+    """Meta Platform Terms: comment data sirf zaroorat tak rakho."""
+    if not _sync_token_ok(request):
+        return JSONResponse({"error": "token required"}, status_code=403)
+    return JSONResponse({"deleted": purge_old_comments()})
+
+
+def purge_old_comments() -> int:
+    from datetime import timedelta
+
+    from sqlalchemy import delete
+
+    cutoff = utcnow() - timedelta(days=max(1, settings.comment_retention_days))
+    with SessionLocal() as session:
+        result = session.execute(
+            delete(IGComment).where(IGComment.created_at.is_not(None),
+                                    IGComment.created_at < cutoff)
+        )
+        session.execute(delete(WebhookEvent).where(WebhookEvent.received_at.is_not(None),
+                                                  WebhookEvent.received_at < cutoff))
+        session.commit()
+    deleted = result.rowcount or 0
+    if deleted:
+        log.info("Purged %s old comments", deleted)
+    return deleted
 
 
 @app.get("/api/comments")

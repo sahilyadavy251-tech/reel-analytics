@@ -213,6 +213,36 @@ def test_webhook_stores_comment(client):
     assert any(r["id"] == "cmt_1" for r in rows)
 
 
+def test_duplicate_webhook_event_is_not_reprocessed(client):
+    import json as _json
+
+    payload = {"entry": [{"changes": [{"field": "comments", "value": {
+        "id": "cmt_dup", "text": "link do", "username": "dupe",
+        "timestamp": "2026-12-13T06:05:00+0000", "media": {"id": "m2"}}}]}]}
+    body = _json.dumps(payload).encode()
+    headers = {"x-hub-signature-256": _sign(body), "content-type": "application/json"}
+
+    first = client.post("/webhooks/instagram", content=body, headers=headers)
+    second = client.post("/webhooks/instagram", content=body, headers=headers)
+    assert first.status_code == 200
+    assert second.json()["received"] == 0, "duplicate event queued again"
+
+    from app.db import SessionLocal
+    from app.models import WebhookEvent
+
+    with SessionLocal() as session:
+        rows = session.query(WebhookEvent).filter(WebhookEvent.event_key == "comments:cmt_dup").all()
+    assert len(rows) == 1
+
+
+def test_own_comment_is_ignored(client):
+    from app.engage import is_own_comment
+
+    assert is_own_comment({"from": {"username": "advancedocculastrology_sr"}}, "advancedocculastrology_sr")
+    assert is_own_comment({"from": {"self_ig_scoped_id": "123"}}, "kuchbhi")
+    assert not is_own_comment({"from": {"username": "fan"}}, "advancedocculastrology_sr")
+
+
 def test_rule_create_and_match(client):
     client.get("/")
     token = client.cookies.get("ra_csrf")

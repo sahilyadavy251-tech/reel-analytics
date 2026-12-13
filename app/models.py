@@ -177,3 +177,25 @@ class AutomationLog(Base):
     status: Mapped[str] = mapped_column(String(16))  # ok | error
     detail: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class WebhookEvent(Base):
+    """Har webhook event DB me pehle, phir process.
+
+    Render free instance beech me so jata hai, aur thread mar jata hai -
+    isliye event pehle Postgres me likhte hain, phir drain karte hain.
+    event_key unique hai: Meta wahi event dobara bheje to duplicate insert
+    fail ho jata hai (idempotency).
+    """
+
+    __tablename__ = "webhook_event"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_key: Mapped[str] = mapped_column(String(160), unique=True, index=True)
+    field: Mapped[str | None] = mapped_column(String(32))
+    payload: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | done | error
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    detail: Mapped[str | None] = mapped_column(Text)
+    received_at: Mapped[datetime | None] = mapped_column(DateTime)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime)

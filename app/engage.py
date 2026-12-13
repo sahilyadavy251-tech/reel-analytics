@@ -69,9 +69,22 @@ def _json_str(value: str) -> str:
 
 
 # --------------------------------------------------------------- storage
+def is_own_comment(payload: dict[str, Any], own_username: str | None) -> bool:
+    """Apne hi account ka comment/reply — ise reply karna infinite loop ban jata hai."""
+    sender = payload.get("from") or {}
+    if sender.get("self_ig_scoped_id"):
+        return True
+    username = (payload.get("username") or sender.get("username") or "").lower()
+    return bool(own_username and username and username == own_username.lower())
+
+
 def upsert_comment(session: Session, payload: dict[str, Any], account_id: str | None = None) -> IGComment:
-    """Webhook ya fetch ka comment database me. Duplicate id safe hai."""
-    comment_id = str(payload.get("id") or "")
+    """Webhook ya fetch ka comment database me. Duplicate id safe hai.
+
+    Instagram Login `id` bhejta hai, Facebook/Unified Login `comment_id` -
+    dono shapes padhte hain.
+    """
+    comment_id = str(payload.get("id") or payload.get("comment_id") or "")
     row = session.get(IGComment, comment_id) if comment_id else None
     if row is None:
         row = IGComment(id=comment_id, seen_at=utcnow())
@@ -228,12 +241,21 @@ def _client(session: Session) -> IGClient:
 def handle_webhook_event(session: Session, change: dict[str, Any]) -> dict[str, Any]:
     """Ek webhook change (field=comments) process karo."""
     value = change.get("value") or {}
-    if change.get("field") != "comments":
+    if change.get("field") not in ("comments", "live_comments"):
         return {"ignored": change.get("field")}
+
+    from .models import Account
+
+    own = session.execute(select(Account.username).limit(1)).scalar()
+    if is_own_comment(value, own):
+        return {"ignored": "own comment"}
 
     comment = upsert_comment(session, value)
     if not comment.text:
         return {"ignored": "empty comment"}
+    if comment.replied_at or comment.dm_sent_at:
+        # Meta retry: pehle hi reply/DM ja chuka hai, dobara mat bhejo
+        return {"ignored": "already handled"}
     outcome = run_rules_for_comment(session, comment)
     log.info("Webhook comment %s -> matched=%s actions=%s", comment.id,
              outcome.get("matched"), outcome.get("actions"))

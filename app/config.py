@@ -67,6 +67,8 @@ class Settings:
     engage_enabled: bool = _b("ENGAGE_ENABLED", True)
     automation_enabled: bool = _b("AUTOMATION_ENABLED", True)
     automation_cooldown_hours: int = _i("AUTOMATION_COOLDOWN_HOURS", 24)
+    # Meta Platform Terms: data sirf zaroorat tak rakho (guidance ~120 din)
+    comment_retention_days: int = _i("COMMENT_RETENTION_DAYS", 60)
     oauth_scopes: str = _s("OAUTH_SCOPES")
     public_base_url: str = _s("PUBLIC_BASE_URL")
     max_media: int = _i("MAX_MEDIA", 60)
