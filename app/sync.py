@@ -128,7 +128,8 @@ def _upsert_media(session: Session, item: dict[str, Any], now: datetime,
         media.account_id = account_id
     media.product_type = (item.get("media_product_type") or media.product_type or "").upper() or None
     media.media_type = item.get("media_type") or media.media_type
-    media.caption = item.get("caption") or ""
+    # caption kabhi khaali se overwrite na ho - API kuch calls me field chhod deta hai
+    media.caption = _keep(item.get("caption"), media.caption)
     media.permalink = item.get("permalink") or media.permalink
     media.thumbnail_url = item.get("thumbnail_url") or media.thumbnail_url
     media.posted_at = _dt(item.get("timestamp")) or media.posted_at
@@ -240,6 +241,18 @@ def run_sync(
                     media = _upsert_media(session, item, now, account_id=account_id)
                     if (media.product_type or "") != "REELS":
                         continue
+
+                    # media list me caption na aaye to ek extra call se bhar lete hain
+                    if not (media.caption or "").strip():
+                        try:
+                            details = client.media_details(media.id)
+                            if details.get("caption"):
+                                media.caption = details["caption"]
+                            media.permalink = media.permalink or details.get("permalink")
+                            media.thumbnail_url = media.thumbnail_url or details.get("thumbnail_url")
+                            session.merge(media)
+                        except IGError as exc:
+                            log.warning("Caption backfill failed for %s: %s", media.id, exc)
                     insights = client.media_insights(media.id)
                     if not insights:
                         raise IGError("no insights returned")

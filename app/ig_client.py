@@ -285,6 +285,13 @@ class IGClient:
             data = self._request(nxt)
         return items[:max_items]
 
+    def media_details(self, media_id: str) -> dict[str, Any]:
+        """Ek media ke basics - caption/permalink/thumbnail backfill ke liye."""
+        return self._request(
+            media_id,
+            {"fields": "id,caption,permalink,thumbnail_url,timestamp,media_type,media_product_type"},
+        )
+
     @staticmethod
     def _parse_insights(payload: dict[str, Any]) -> dict[str, Any]:
         out: dict[str, Any] = {}
