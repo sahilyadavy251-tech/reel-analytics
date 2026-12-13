@@ -17,6 +17,12 @@ import httpx
 
 from .config import settings
 from .ig_client import IGError
+from .logging_setup import get_logger
+from .timeutil import utcnow
+
+log = get_logger(__name__)
+
+TIMEOUT = 30.0
 
 IG_AUTHORIZE_URL = "https://www.instagram.com/oauth/authorize"
 IG_TOKEN_URL = "https://api.instagram.com/oauth/access_token"
@@ -72,24 +78,40 @@ def authorize_url(redirect_uri: str, state: str) -> str:
     return IG_AUTHORIZE_URL + "?" + urlencode(params)
 
 
+def _json_or_error(response: httpx.Response, what: str) -> dict:
+    """Parse a JSON body, turning an HTTP or OAuth error into a readable IGError."""
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise IGError(f"{what}: non-JSON response (HTTP {response.status_code})") from exc
+    if response.status_code >= 400 or (isinstance(payload, dict) and payload.get("error")):
+        detail = payload.get("error_description") or payload.get("error_message") or payload.get("error")
+        if isinstance(detail, dict):
+            detail = detail.get("message")
+        raise IGError(f"{what} failed: {detail or f'HTTP {response.status_code}'}")
+    return payload if isinstance(payload, dict) else {}
+
+
 def _ig_exchange(code: str, redirect_uri: str) -> dict:
     """code -> short-lived token -> 60 day long-lived token."""
-    response = httpx.post(
-        IG_TOKEN_URL,
-        data={
-            "client_id": settings.ig_app_id,
-            "client_secret": settings.ig_app_secret,
-            "grant_type": "authorization_code",
-            "redirect_uri": redirect_uri,
-            "code": code,
-        },
-        timeout=30,
-    )
-    payload = response.json() if response.content else {}
-    if "access_token" not in payload:
-        raise IGError(
-            f"Token exchange failed: {payload.get('error_message') or payload.get('error') or payload}"
+    try:
+        response = httpx.post(
+            IG_TOKEN_URL,
+            data={
+                "client_id": settings.ig_app_id,
+                "client_secret": settings.ig_app_secret,
+                "grant_type": "authorization_code",
+                "redirect_uri": redirect_uri,
+                "code": code,
+            },
+            timeout=TIMEOUT,
         )
+    except httpx.HTTPError as exc:
+        raise IGError(f"Token exchange failed: network error ({exc})") from exc
+
+    payload = _json_or_error(response, "Token exchange")
+    if "access_token" not in payload:
+        raise IGError(f"Token exchange failed: {payload.get('error_message') or payload}")
 
     short_token = payload["access_token"]
     ig_user_id = str(payload.get("user_id") or "")
@@ -103,7 +125,7 @@ def _ig_exchange(code: str, redirect_uri: str) -> dict:
                 "client_secret": settings.ig_app_secret,
                 "access_token": short_token,
             },
-            timeout=30,
+            timeout=TIMEOUT,
         ).json()
         long_token = ll.get("access_token") or short_token
         expires_in = ll.get("expires_in")
@@ -115,7 +137,7 @@ def _ig_exchange(code: str, redirect_uri: str) -> dict:
         me = httpx.get(
             f"https://graph.instagram.com/{settings.ig_api_version}/me",
             params={"fields": "user_id,username", "access_token": long_token},
-            timeout=30,
+            timeout=TIMEOUT,
         ).json()
         username = me.get("username")
         ig_user_id = str(me.get("user_id") or me.get("id") or ig_user_id)
@@ -134,17 +156,21 @@ def _ig_exchange(code: str, redirect_uri: str) -> dict:
 def _fb_exchange(code: str, redirect_uri: str) -> dict:
     """Facebook Login: user token -> the Instagram account it can manage."""
     version = settings.ig_api_version
-    payload = httpx.get(
-        FB_TOKEN_URL.format(version=version),
-        params={
-            "client_id": settings.ig_app_id,
-            "client_secret": settings.ig_app_secret,
-            "redirect_uri": redirect_uri,
-            "code": code,
-        },
-        timeout=30,
-    ).json()
+    try:
+        response = httpx.get(
+            FB_TOKEN_URL.format(version=version),
+            params={
+                "client_id": settings.ig_app_id,
+                "client_secret": settings.ig_app_secret,
+                "redirect_uri": redirect_uri,
+                "code": code,
+            },
+            timeout=TIMEOUT,
+        )
+    except httpx.HTTPError as exc:
+        raise IGError(f"Token exchange failed: network error ({exc})") from exc
 
+    payload = _json_or_error(response, "Token exchange")
     token = payload.get("access_token")
     if not token:
         raise IGError(f"Token exchange failed: {payload}")
@@ -156,7 +182,7 @@ def _fb_exchange(code: str, redirect_uri: str) -> dict:
         assigned = httpx.get(
             f"{FB_GRAPH.format(version=version)}/me/assigned_instagram_accounts",
             params={"access_token": token, "fields": "id,username"},
-            timeout=30,
+            timeout=TIMEOUT,
         ).json()
         first = (assigned.get("data") or [{}])[0]
         ig_user_id = str(first.get("id") or "")
@@ -173,7 +199,7 @@ def _fb_exchange(code: str, redirect_uri: str) -> dict:
                     "access_token": token,
                     "fields": "instagram_business_account{id,username}",
                 },
-                timeout=30,
+                timeout=TIMEOUT,
             ).json()
             for page in pages.get("data") or []:
                 ig = (page.get("instagram_business_account") or {})
@@ -202,4 +228,4 @@ def exchange_code(code: str, redirect_uri: str) -> dict:
 def expiry_from(expires_in: int | None) -> datetime | None:
     if not expires_in:
         return None
-    return datetime.utcnow() + timedelta(seconds=int(expires_in))
+    return utcnow() + timedelta(seconds=int(expires_in))

@@ -14,6 +14,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Ping app
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
         run: |
-          curl -fsS -m 60 "https://reel-analytics.onrender.com/health" \
-            && echo "awake" || echo "ping failed (agla try 10 min baad)"
+          if [ -z "$APP_URL" ]; then
+            echo "APP_URL secret set nahi hai - Settings > Secrets me daalein"; exit 1
+          fi
+          curl -fsS -m 60 "$APP_URL/health" && echo "awake" \
+            || echo "ping failed (agla try 10 min baad)"

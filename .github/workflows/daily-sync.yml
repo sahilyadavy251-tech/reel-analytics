@@ -11,6 +11,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Hit /sync
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          SYNC_SECRET: ${{ secrets.SYNC_SECRET }}
         run: |
-          curl -fsS -m 120 "${{ secrets.APP_URL }}/sync?token=${{ secrets.SYNC_SECRET }}" \
+          if [ -z "$APP_URL" ] || [ -z "$SYNC_SECRET" ]; then
+            echo "APP_URL / SYNC_SECRET secrets set nahi hain"; exit 1
+          fi
+          curl -fsS -m 120 "$APP_URL/sync" -H "x-sync-token: $SYNC_SECRET" \
             -H "Accept: application/json"
