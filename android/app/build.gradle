@@ -1,0 +1,55 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Release build: agar keystore env me diya hai to usse sign hota hai,
+// warna debug key se - taaki APK phone par install ho sake.
+def keystorePath = System.getenv("KEYSTORE_FILE")
+
+android {
+    namespace 'com.sahil.reelanalytics'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.sahil.reelanalytics"
+        minSdk 24
+        targetSdk 34
+        versionCode 3
+        versionName "2.0"
+    }
+
+    signingConfigs {
+        if (keystorePath) {
+            release {
+                storeFile file(keystorePath)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+        }
+        release {
+            minifyEnabled false
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig keystorePath ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+    implementation 'androidx.webkit:webkit:1.11.0'
+}
