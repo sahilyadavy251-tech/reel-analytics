@@ -127,6 +127,12 @@
   {% if syncing %}
     <div class="banner good">Sync background me chal raha hai — 1-2 minute baad page refresh karein.</div>
   {% endif %}
+  {% if d.last_sync and d.last_sync.status == 'error' %}
+    <div class="banner bad">Sync fail hua: {{ d.last_sync.message }}</div>
+  {% endif %}
+  {% if d.last_sync and d.last_sync.status == 'ok' and d.kpi.reels_tracked == 0 %}
+    <div class="banner bad">Sync chala par is account par koi reel nahi mila. Ya account change karke dekhein, ya "Edit settings" se saare accounts share karein.</div>
+  {% endif %}
 
   {% if not conn.connected %}
   <section class="card connect">
