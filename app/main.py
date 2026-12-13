@@ -389,6 +389,9 @@ async def dashboard(request: Request, connected: int = 0, syncing: int = 0, erro
             "engage": settings.engage_enabled,
             "automation": settings.automation_enabled,
             "webhook_ready": bool(settings.ig_webhook_verify_token),
+            # APK apne UA me "ReelAnalyticsApp" bhejta hai - sirf wahan app
+            # shell (bottom tabs) dikhta hai, browser par normal layout.
+            "is_app": "ReelAnalyticsApp" in (request.headers.get("user-agent") or ""),
         },
     )
     if not request.cookies.get(CSRF_COOKIE):

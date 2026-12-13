@@ -1,724 +1,1016 @@
 <!doctype html>
-<html lang="hi">
+<html lang="hi"{% if is_app %} class="app-mode"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0b0f17" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fbfbfc" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0c11" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
 <title>Reel Analytics{% if d.account.username %} · @{{ d.account.username }}{% endif %}</title>
 <style>
+  /* ============ tokens ============ */
   :root{
-    --bg:#f6f7f9; --surface:#ffffff; --surface-2:#fbfcfd; --ink:#0f172a; --ink-2:#334155;
-    --muted:#64748b; --faint:#94a3b8; --line:#e6eaf0; --line-2:#eef1f6;
-    --accent:#4f46e5; --accent-ink:#4338ca; --accent-soft:#eef2ff; --accent-line:#c7d2fe;
-    --good:#047857; --good-soft:#ecfdf5; --warn:#b45309; --warn-soft:#fffbeb;
-    --bad:#b91c1c; --bad-soft:#fef2f2;
-    --r-lg:16px; --r-md:12px; --r-sm:9px;
-    --shadow:0 1px 2px rgba(15,23,42,.04), 0 8px 24px -16px rgba(15,23,42,.18);
-    --sp:16px;
+    --bg:#fbfbfc; --panel:#ffffff; --panel-2:#f6f7f9; --panel-3:#eef0f4;
+    --ink:#0b1220; --ink-2:#3b4658; --muted:#69747f; --faint:#98a1ad;
+    --line:#e8eaee; --line-2:#f0f2f5;
+    --accent:#4338ca; --accent-2:#6366f1; --accent-soft:#eef0ff; --accent-line:#d5d9ff;
+    --good:#0f766e; --good-soft:#e8f7f4; --warn:#a16207; --warn-soft:#fdf6e3;
+    --bad:#b42318; --bad-soft:#fef3f2;
+    --r:14px; --r-sm:10px; --r-xs:8px;
+    --sh-1:0 1px 2px rgba(11,18,32,.05);
+    --sh-2:0 2px 4px rgba(11,18,32,.04), 0 12px 32px -20px rgba(11,18,32,.28);
+    --rail:248px;
+    --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
   }
   @media (prefers-color-scheme: dark){
     :root{
-      --bg:#0b0f17; --surface:#121824; --surface-2:#0f151f; --ink:#eef2f7; --ink-2:#c8d2e0;
-      --muted:#93a1b5; --faint:#6b7a8f; --line:#1f2937; --line-2:#18202c;
-      --accent:#8b8bf5; --accent-ink:#a5b4fc; --accent-soft:#1b1f3a; --accent-line:#33386b;
-      --good:#34d399; --good-soft:#0d2a22; --warn:#fbbf24; --warn-soft:#2a2110;
-      --bad:#f87171; --bad-soft:#2a1416;
-      --shadow:0 1px 2px rgba(0,0,0,.4), 0 8px 24px -16px rgba(0,0,0,.7);
+      --bg:#0a0c11; --panel:#11141b; --panel-2:#0e1117; --panel-3:#171b24;
+      --ink:#eef1f6; --ink-2:#c3cbd8; --muted:#8f9aab; --faint:#66707f;
+      --line:#1e232e; --line-2:#171b23;
+      --accent:#8b8ff5; --accent-2:#a5a8ff; --accent-soft:#191c33; --accent-line:#2f3468;
+      --good:#2dd4bf; --good-soft:#0d2320; --warn:#fbbf24; --warn-soft:#241d0c;
+      --bad:#f97066; --bad-soft:#2a1512;
+      --sh-1:0 1px 2px rgba(0,0,0,.5);
+      --sh-2:0 2px 6px rgba(0,0,0,.4), 0 16px 40px -24px rgba(0,0,0,.9);
     }
   }
-  *{box-sizing:border-box}
-  html{-webkit-text-size-adjust:100%}
+  *,*::before,*::after{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+  @media (prefers-reduced-motion: reduce){ html{scroll-behavior:auto} *{animation:none!important;transition:none!important} }
   body{
-    margin:0;background:var(--bg);color:var(--ink);
-    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
-    font-size:15px;line-height:1.5;
-    -webkit-font-smoothing:antialiased;
-    font-variant-numeric:tabular-nums;
-    padding-bottom:env(safe-area-inset-bottom);
+    margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);
+    font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;
+    font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1,"cv01" 1;
   }
   a{color:var(--accent);text-decoration:none}
-  a:focus-visible,button:focus-visible,select:focus-visible,[tabindex]:focus-visible{
-    outline:2px solid var(--accent);outline-offset:2px;border-radius:6px;
-  }
-  .wrap{max-width:1080px;margin:0 auto;padding:0 var(--sp) 48px}
+  a:hover{text-decoration:underline}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+  button{font:inherit}
+  ::selection{background:var(--accent-soft);color:var(--ink)}
+  .sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
-  /* ---------- sticky header ---------- */
-  header.top{
-    position:sticky;top:0;z-index:20;
-    background:color-mix(in srgb, var(--bg) 88%, transparent);
-    backdrop-filter:saturate(140%) blur(12px);
-    -webkit-backdrop-filter:saturate(140%) blur(12px);
-    border-bottom:1px solid var(--line);
-    padding:calc(10px + env(safe-area-inset-top)) 0 10px;
-    margin-bottom:18px;
+  /* ============ shell ============ */
+  .app{display:grid;grid-template-columns:var(--rail) minmax(0,1fr);min-height:100vh}
+
+  /* ---------- rail (desktop) ---------- */
+  .rail{
+    position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:18px;
+    padding:18px 14px;border-right:1px solid var(--line);background:var(--panel-2);
   }
-  .top-in{max-width:1080px;margin:0 auto;padding:0 var(--sp)}
-  .brandrow{display:flex;align-items:center;justify-content:space-between;gap:10px}
-  .brand{display:flex;align-items:center;gap:9px;min-width:0}
-  .mark{width:26px;height:26px;border-radius:8px;background:var(--accent);color:#fff;
-        display:grid;place-items:center;font-size:13px;font-weight:700;flex:none}
-  .brandname{font-weight:650;font-size:15px;letter-spacing:-.01em;white-space:nowrap}
-  .acct{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .chip{font-size:11px;font-weight:600;color:var(--muted);background:var(--surface);
-        border:1px solid var(--line);padding:3px 8px;border-radius:999px;white-space:nowrap}
-  .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .brand{display:flex;align-items:center;gap:10px;padding:2px 6px}
+  .mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(150deg,var(--accent),var(--accent-2));
+        color:#fff;display:grid;place-items:center;font-weight:700;font-size:14px;flex:none;
+        box-shadow:var(--sh-1)}
+  .brand .name{font-weight:650;font-size:14.5px;letter-spacing:-.01em;line-height:1.2}
+  .brand .sub{font-size:11.5px;color:var(--muted);line-height:1.3;margin-top:1px}
+  .nav{display:flex;flex-direction:column;gap:2px}
+  .nav-label{font-size:10.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;
+             color:var(--faint);padding:10px 8px 6px}
+  .nav a{
+    display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:var(--r-xs);
+    color:var(--ink-2);font-weight:550;font-size:13px;text-decoration:none;
+    border:1px solid transparent;
+  }
+  .nav a:hover{background:var(--panel-3);color:var(--ink);text-decoration:none}
+  .nav a[aria-current="page"]{background:var(--panel);border-color:var(--line);color:var(--ink);
+    box-shadow:var(--sh-1);font-weight:650}
+  .nav .ico{width:16px;height:16px;flex:none;color:var(--muted)}
+  .nav a[aria-current="page"] .ico{color:var(--accent)}
+  .nav .count{margin-left:auto;font-size:10.5px;font-weight:650;color:var(--muted);
+    background:var(--panel-3);border-radius:999px;padding:1px 6px}
+  .rail-foot{margin-top:auto;display:grid;gap:8px;padding:10px 6px 4px;border-top:1px solid var(--line)}
+  .rail-foot .row{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted);flex-wrap:wrap}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--good);flex:none}
+  .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad)} .dot.idle{background:var(--faint)}
+
+  /* ---------- main ---------- */
+  main{min-width:0;display:flex;flex-direction:column}
+  .topbar{
+    position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:12px;
+    padding:12px 26px;border-bottom:1px solid var(--line);
+    background:color-mix(in srgb,var(--bg) 86%,transparent);
+    backdrop-filter:blur(14px) saturate(140%);-webkit-backdrop-filter:blur(14px) saturate(140%);
+  }
+  .topbar h1{margin:0;font-size:15px;font-weight:650;letter-spacing:-.01em}
+  .topbar .crumb{font-size:12px;color:var(--muted);margin-top:1px}
+  .spacer{flex:1}
+  .toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
   .btn{
-    appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--ink);
-    font:inherit;font-weight:600;font-size:13.5px;padding:9px 13px;border-radius:10px;cursor:pointer;
-    min-height:40px;display:inline-flex;align-items:center;gap:7px;
+    appearance:none;border:1px solid var(--line);background:var(--panel);color:var(--ink);
+    font-weight:600;font-size:12.5px;padding:8px 12px;border-radius:var(--r-xs);cursor:pointer;
+    min-height:36px;display:inline-flex;align-items:center;gap:6px;text-decoration:none;
+    box-shadow:var(--sh-1);transition:border-color .12s ease,background .12s ease;
   }
-  .btn:hover{border-color:var(--faint)}
+  .btn:hover{border-color:var(--faint);text-decoration:none}
   .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-  .btn.primary:hover{background:var(--accent-ink)}
-  .btn.ghost{color:var(--muted);background:transparent}
-  .btn[disabled]{opacity:.55;cursor:default}
+  .btn.primary:hover{background:var(--accent-2);border-color:var(--accent-2)}
+  .btn.ghost{background:transparent;box-shadow:none;color:var(--muted)}
+  .btn.sm{min-height:30px;padding:5px 9px;font-size:11.5px}
+  .btn[disabled]{opacity:.5;cursor:default}
+  select.ctl{
+    font:inherit;font-size:12.5px;font-weight:600;padding:7px 9px;border-radius:var(--r-xs);
+    border:1px solid var(--line);background:var(--panel);color:var(--ink);min-height:36px;max-width:200px;
+  }
+
+  .content{padding:22px 26px 80px;max-width:1320px;width:100%;margin:0 auto}
 
   /* ---------- banners ---------- */
-  .banner{
-    display:flex;gap:9px;align-items:flex-start;
-    border:1px solid var(--line);border-radius:var(--r-md);
-    padding:11px 13px;margin-bottom:12px;font-size:13.5px;background:var(--surface);
+  .notice{
+    display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);
+    border-radius:var(--r-sm);padding:11px 13px;margin-bottom:14px;background:var(--panel);
+    font-size:13px;line-height:1.45;
   }
-  .banner .dot{width:7px;height:7px;border-radius:50%;margin-top:6px;flex:none;background:var(--muted)}
-  .banner.good{background:var(--good-soft);border-color:color-mix(in srgb, var(--good) 22%, transparent);color:var(--good)}
-  .banner.good .dot{background:var(--good)}
-  .banner.bad{background:var(--bad-soft);border-color:color-mix(in srgb, var(--bad) 22%, transparent);color:var(--bad)}
-  .banner.bad .dot{background:var(--bad)}
+  .notice .mark2{width:6px;border-radius:3px;align-self:stretch;background:var(--muted);flex:none}
+  .notice.good{background:var(--good-soft);border-color:color-mix(in srgb,var(--good) 24%,transparent);color:var(--good)}
+  .notice.good .mark2{background:var(--good)}
+  .notice.bad{background:var(--bad-soft);border-color:color-mix(in srgb,var(--bad) 24%,transparent);color:var(--bad)}
+  .notice.bad .mark2{background:var(--bad)}
+
+  /* ---------- sections ---------- */
+  .view{display:none;animation:rise .18s ease}
+  .view.is-active{display:block}
+  @keyframes rise{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .section{margin-bottom:20px}
+  .section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin-bottom:10px}
+  .eyebrow{font-size:10.5px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--faint)}
+  .section-head h2{margin:2px 0 0;font-size:16px;font-weight:650;letter-spacing:-.015em}
+  .section-head p{margin:3px 0 0;font-size:12.5px;color:var(--muted);max-width:70ch}
+
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);
+        box-shadow:var(--sh-1);padding:16px}
+  .card.pad0{padding:0;overflow:hidden}
+  .card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;
+             padding:14px 16px;border-bottom:1px solid var(--line-2)}
+  .card-head h3{margin:0;font-size:13.5px;font-weight:650;letter-spacing:-.01em}
+  .card-head p{margin:2px 0 0;font-size:12px;color:var(--muted)}
+  .card-body{padding:16px}
 
   /* ---------- kpi ---------- */
-  .kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 18px}
-  @media (min-width:720px){ .kpis{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px} }
-  .kpi{
-    background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);
-    padding:13px 14px 12px;box-shadow:var(--shadow);min-width:0;
-  }
-  .kpi .label{font-size:11.5px;font-weight:600;color:var(--muted);letter-spacing:.01em;
-              white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .kpi .value{font-size:27px;line-height:1.15;font-weight:700;letter-spacing:-.02em;margin-top:5px}
-  @media (min-width:720px){ .kpi .value{font-size:31px} }
-  .kpi .value.dash{color:var(--faint);font-weight:600}
-  .kpi .foot{margin-top:6px;font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:5px;flex-wrap:wrap}
-  .delta{font-weight:650}
+  .kpis{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  @media (min-width:900px){ .kpis{grid-template-columns:repeat(4,minmax(0,1fr))} }
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px;
+       box-shadow:var(--sh-1);position:relative;overflow:hidden}
+  .kpi .label{font-size:11.5px;font-weight:600;color:var(--muted);display:flex;align-items:center;gap:6px}
+  .kpi .value{font-size:30px;font-weight:700;letter-spacing:-.03em;line-height:1.1;margin-top:8px}
+  .kpi .value.dim{color:var(--faint);font-weight:600}
+  .kpi .foot{margin-top:7px;font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .kpi .spark{position:absolute;right:0;bottom:0;left:0;height:34px;opacity:.5;pointer-events:none}
+  .delta{font-weight:650;display:inline-flex;align-items:center;gap:3px}
   .delta.up{color:var(--good)} .delta.down{color:var(--bad)}
-  .delta::before{content:"↑";font-size:11px;margin-right:2px}
-  .delta.down::before{content:"↓"}
 
-  /* ---------- cards ---------- */
-  section.card{
-    background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);
-    padding:16px;margin-bottom:14px;box-shadow:var(--shadow);
-  }
-  .card h2{margin:0;font-size:14.5px;font-weight:650;letter-spacing:-.01em}
-  .card p.sub{margin:4px 0 14px;color:var(--muted);font-size:12.5px;line-height:1.45}
-  .cardhead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
-
-  /* ---------- segmented control ---------- */
-  .seg{display:inline-flex;background:var(--surface-2);border:1px solid var(--line);
-       border-radius:9px;padding:2px;gap:2px}
-  .seg button{
-    appearance:none;border:0;background:transparent;color:var(--muted);font:inherit;
-    font-size:12px;font-weight:600;padding:6px 11px;border-radius:7px;cursor:pointer;min-height:32px;
-  }
-  .seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(15,23,42,.08)}
+  /* ---------- grid layouts ---------- */
+  .grid-2{display:grid;gap:16px}
+  @media (min-width:1100px){ .grid-2{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);align-items:start} }
+  .stack{display:grid;gap:16px}
 
   /* ---------- observations ---------- */
   .obs{display:grid;gap:10px}
-  @media (min-width:820px){ .obs{grid-template-columns:repeat(2,minmax(0,1fr))} }
-  .obs .item{
-    border:1px solid var(--line);border-left:3px solid var(--muted);
-    border-radius:var(--r-md);padding:12px 13px;background:var(--surface-2);
-  }
-  .obs .item.good{border-left-color:var(--good)} .obs .item.warn{border-left-color:var(--warn)}
-  .obs .item.bad{border-left-color:var(--bad)}
+  @media (min-width:760px){ .obs{grid-template-columns:repeat(2,minmax(0,1fr))} }
+  .obs .item{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-sm);
+             padding:12px 13px;position:relative;padding-left:14px}
+  .obs .item::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;
+                     border-radius:0 3px 3px 0;background:var(--faint)}
+  .obs .item.good::before{background:var(--good)}
+  .obs .item.warn::before{background:var(--warn)}
+  .obs .item.bad::before{background:var(--bad)}
   .obs .t{font-size:12.5px;font-weight:650;margin-bottom:3px}
-  .obs .x{font-size:12.8px;color:var(--ink-2);line-height:1.5}
+  .obs .x{font-size:12.5px;color:var(--ink-2);line-height:1.5}
 
   /* ---------- charts ---------- */
-  .chartbox{width:100%;overflow:hidden}
-  .chartbox svg{display:block;width:100%;height:auto}
-  .legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:11.5px;color:var(--muted)}
+  .chart{width:100%}
+  .chart svg{display:block;width:100%;height:auto;overflow:visible}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;font-size:11.5px;color:var(--muted)}
   .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:middle}
-  .legend .k-views{background:var(--accent)} .legend .k-reach{background:var(--accent-soft);border:1px solid var(--accent-line)}
-  .legend .k-median{width:14px;height:0;border-top:1.5px dashed var(--good);border-radius:0}
+  .legend .k1{background:var(--accent)} .legend .k2{background:var(--accent-soft);border:1px solid var(--accent-line)}
+  .legend .k3{width:14px;height:0;border-top:1.5px dashed var(--good);border-radius:0}
+
+  .seg{display:inline-flex;background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-xs);padding:2px}
+  .seg button{appearance:none;border:0;background:transparent;color:var(--muted);font-size:11.5px;
+              font-weight:600;padding:5px 10px;border-radius:6px;cursor:pointer;min-height:28px}
+  .seg button[aria-pressed="true"]{background:var(--panel);color:var(--ink);box-shadow:var(--sh-1)}
 
   /* ---------- table ---------- */
-  .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -16px;padding:0 16px}
-  table{border-collapse:collapse;width:100%;font-size:12.8px;min-width:560px}
+  .table-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:12px 16px;
+               border-bottom:1px solid var(--line-2);background:var(--panel-2)}
+  .search{position:relative;flex:1;min-width:160px}
+  .search input{
+    width:100%;font:inherit;font-size:12.5px;padding:7px 10px 7px 30px;border-radius:var(--r-xs);
+    border:1px solid var(--line);background:var(--panel);color:var(--ink);min-height:34px;
+  }
+  .search svg{position:absolute;left:9px;top:50%;transform:translateY(-50%);width:14px;height:14px;color:var(--faint)}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip-f{
+    appearance:none;border:1px solid var(--line);background:var(--panel);color:var(--muted);
+    font-size:11.5px;font-weight:600;padding:5px 9px;border-radius:999px;cursor:pointer;min-height:30px;
+  }
+  .chip-f[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
+  .tablewrap{overflow:auto;max-height:min(70vh,720px)}
+  table{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px}
   thead th{
-    position:sticky;top:0;background:var(--surface);text-align:right;font-weight:600;
-    color:var(--muted);font-size:11.5px;padding:8px 9px;border-bottom:1px solid var(--line);
-    white-space:nowrap;cursor:pointer;user-select:none;
+    position:sticky;top:0;z-index:2;background:var(--panel);text-align:right;font-size:11px;
+    font-weight:650;letter-spacing:.02em;color:var(--muted);padding:9px 12px;
+    border-bottom:1px solid var(--line);white-space:nowrap;cursor:pointer;user-select:none;
   }
   thead th:first-child{text-align:left}
   thead th:hover{color:var(--ink)}
-  tbody td{padding:9px;border-bottom:1px solid var(--line-2);text-align:right;white-space:nowrap}
-  tbody td:first-child{text-align:left;white-space:normal;min-width:190px}
-  tbody tr:hover td{background:var(--surface-2)}
+  thead th[aria-sort]::after{content:"";margin-left:5px;border:3px solid transparent;display:inline-block;vertical-align:middle}
+  thead th[aria-sort="ascending"]::after{border-bottom-color:var(--accent);margin-bottom:3px}
+  thead th[aria-sort="descending"]::after{border-top-color:var(--accent);margin-top:3px}
+  tbody td{padding:10px 12px;border-bottom:1px solid var(--line-2);text-align:right;white-space:nowrap;color:var(--ink-2)}
+  tbody td:first-child{text-align:left;white-space:normal;min-width:230px}
+  tbody tr:hover td{background:var(--panel-2)}
+  tbody tr:last-child td{border-bottom:0}
   .reel{display:flex;gap:10px;align-items:center}
-  .thumb{
-    width:38px;height:48px;border-radius:7px;object-fit:cover;background:var(--accent-soft);
-    display:grid;place-items:center;color:var(--accent);font-size:12px;flex:none;
-    border:1px solid var(--line);
-  }
-  .cap{font-weight:550;color:var(--ink);line-height:1.35;
-       display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .meta{display:flex;align-items:center;gap:6px;margin-top:3px;color:var(--muted);font-size:11.5px}
-  .badge{font-size:10.5px;font-weight:650;padding:1px 6px;border-radius:999px;
-         border:1px solid var(--line);color:var(--muted);text-transform:capitalize}
-  .badge.outlier{color:var(--good);border-color:color-mix(in srgb, var(--good) 30%, transparent);background:var(--good-soft)}
-  .badge.strong{color:var(--accent-ink);border-color:var(--accent-line);background:var(--accent-soft)}
-  .badge.weak{color:var(--bad);border-color:color-mix(in srgb, var(--bad) 26%, transparent);background:var(--bad-soft)}
+  .thumb{width:34px;height:44px;border-radius:7px;object-fit:cover;background:var(--accent-soft);
+         display:grid;place-items:center;color:var(--accent);font-size:11px;flex:none;border:1px solid var(--line)}
+  .cap{font-weight:550;color:var(--ink);line-height:1.35;display:-webkit-box;
+       -webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .meta{display:flex;align-items:center;gap:6px;margin-top:3px;color:var(--muted);font-size:11px}
+  .pill{font-size:10.5px;font-weight:650;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+  .pill.outlier{color:var(--good);border-color:color-mix(in srgb,var(--good) 32%,transparent);background:var(--good-soft)}
+  .pill.strong{color:var(--accent);border-color:var(--accent-line);background:var(--accent-soft)}
+  .pill.weak{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 30%,transparent);background:var(--bad-soft)}
   .up{color:var(--good)} .down{color:var(--bad)}
-  .num{font-variant-numeric:tabular-nums}
-  .empty{padding:26px 10px;text-align:center;color:var(--muted);font-size:13px}
+  .empty{padding:34px 16px;text-align:center;color:var(--muted);font-size:13px}
+  .empty strong{display:block;color:var(--ink);font-size:13.5px;margin-bottom:3px}
 
-  /* ---------- connect ---------- */
-  .connect{border:1px solid var(--accent-line);background:
-    radial-gradient(120% 120% at 0% 0%, var(--accent-soft) 0%, var(--surface) 60%)}
-  .connect h2{font-size:17px}
-  .connect ol{margin:12px 0 0;padding-left:18px;color:var(--muted);font-size:13px}
-  .connect ol li{margin:5px 0}
-  code{background:var(--surface-2);border:1px solid var(--line);border-radius:5px;
-       padding:1px 5px;font-size:12px}
+  /* ---------- forms ---------- */
+  .field{display:grid;gap:5px}
+  .field label{font-size:11.5px;font-weight:600;color:var(--muted)}
+  .field input,.field select,.field textarea{
+    font:inherit;font-size:13px;padding:8px 10px;border-radius:var(--r-xs);
+    border:1px solid var(--line);background:var(--panel);color:var(--ink);width:100%;min-height:36px;
+  }
+  .field input:focus,.field select:focus,.field textarea:focus{border-color:var(--accent);outline:none;
+    box-shadow:0 0 0 3px var(--accent-soft)}
+  .formgrid{display:grid;gap:10px}
+  @media (min-width:720px){ .formgrid{grid-template-columns:repeat(2,minmax(0,1fr))} .formgrid .wide{grid-column:1/-1} }
+  .check{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-2)}
+  .check input{width:16px;height:16px;min-height:0;accent-color:var(--accent)}
 
-  footer{margin-top:20px;color:var(--faint);font-size:11.5px;line-height:1.6}
-  footer .syncrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
-  .pill{font-size:10.5px;font-weight:650;padding:2px 7px;border-radius:999px;border:1px solid var(--line)}
-  .pill.ok{color:var(--good);border-color:color-mix(in srgb, var(--good) 30%, transparent)}
-  .pill.error{color:var(--bad);border-color:color-mix(in srgb, var(--bad) 30%, transparent)}
+  /* ---------- APK shell: bottom tabs, no rail, kisi bhi width par ---------- */
+  .app-mode .rail{display:none}
+  .app-mode .app{grid-template-columns:minmax(0,1fr)}
+  .app-mode .tabbar{display:grid}
+  .app-mode .content{padding:14px 14px calc(96px + env(safe-area-inset-bottom))}
+  .app-mode .topbar{padding:10px 14px}
+  .app-mode .kpis{gap:10px}
+  .app-mode .kpi .value{font-size:26px}
+  .app-mode .grid-2{grid-template-columns:minmax(0,1fr)}
+  .app-mode .obs{grid-template-columns:minmax(0,1fr)}
+  .app-mode .section-head p{font-size:12px}
+
+  /* ---------- mobile ---------- */
+  .tabbar{display:none}
+  @media (max-width:860px){
+    .app{grid-template-columns:minmax(0,1fr)}
+    .rail{display:none}
+    .topbar{padding:10px 14px}
+    .content{padding:16px 14px 96px}
+    .tabbar{
+      display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;z-index:40;
+      background:color-mix(in srgb,var(--panel) 92%,transparent);
+      backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+      border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom));
+    }
+    .tabbar a{display:grid;justify-items:center;gap:3px;font-size:10.5px;font-weight:600;
+              color:var(--muted);padding:6px 2px;text-decoration:none;border-radius:8px}
+    .tabbar a[aria-current="page"]{color:var(--accent)}
+    .tabbar .ico{width:18px;height:18px}
+    .kpi .value{font-size:26px}
+    .kpis{gap:10px}
+  }
+  @media (min-width:861px){ .tabbar{display:none} }
+  .app-mode .tabbar{display:grid}
+  @media (min-width:1500px){ :root{--rail:268px} .content{padding:26px 34px 90px} }
+
+  /* ---------- print ---------- */
+  @media print{
+    .rail,.topbar,.tabbar,.seg,.btn,.table-tools{display:none!important}
+    .app{grid-template-columns:1fr}
+    .view{display:block!important}
+    .card{box-shadow:none;break-inside:avoid}
+    body{background:#fff}
+  }
 </style>
 </head>
 <body>
+<div class="app">
 
-<header class="top">
-  <div class="top-in">
-    <div class="brandrow">
-      <div class="brand">
-        <div class="mark" aria-hidden="true">R</div>
-        <div style="min-width:0">
-          <div class="brandname">Reel Analytics</div>
-          {% if conn.username %}<div class="acct">@{{ conn.username }}</div>
-          {% else %}<div class="acct">Instagram se judein</div>{% endif %}
-        </div>
-      </div>
-      <div style="display:flex;gap:6px;align-items:center;flex:none">
-        {% if conn.mock %}<span class="chip">demo</span>{% endif %}
-        {% if conn.connected %}<span class="chip">{{ 'OAuth' if conn.source == 'oauth' else 'token' }}</span>{% endif %}
+  <!-- ================= sidebar (desktop) ================= -->
+  <aside class="rail" aria-label="Primary">
+    <div class="brand">
+      <div class="mark" aria-hidden="true">R</div>
+      <div>
+        <div class="name">Reel Analytics</div>
+        <div class="sub">{% if conn.username %}@{{ conn.username }}{% else %}Instagram se judein{% endif %}</div>
       </div>
     </div>
 
-    <div class="actions">
-      {% if accounts | length > 1 %}
-      <form method="post" action="/account" style="margin:0">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <select name="ig_account_id" onchange="this.form.submit()" aria-label="Account chunein"
-                style="font:inherit;font-size:13px;font-weight:600;padding:9px 10px;border-radius:10px;
-                       border:1px solid var(--line);background:var(--surface);color:var(--ink);max-width:190px">
-          {% for a in accounts %}
-          <option value="{{ a.id }}" {% if a.id == active_id %}selected{% endif %}>@{{ a.username or a.id }}</option>
-          {% endfor %}
-        </select>
-      </form>
+    <nav class="nav" aria-label="Views">
+      <div class="nav-label">Workspace</div>
+      <a href="#overview" data-view="overview">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 13h6V4H4v9Zm0 7h6v-4H4v4Zm10 0h6v-9h-6v9Zm0-16v4h6V4h-6Z"/></svg>
+        Overview
+      </a>
+      <a href="#reels" data-view="reels">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3V9Z"/></svg>
+        Reels <span class="count">{{ d.kpi.reels_tracked }}</span>
+      </a>
+      {% if engage %}
+      <a href="#comments" data-view="comments">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 15a3 3 0 0 1-3 3H8l-4 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v9Z"/></svg>
+        Comments {% if comments %}<span class="count">{{ comments | length }}</span>{% endif %}
+      </a>
+      <a href="#automations" data-view="automations">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg>
+        Automations {% if rules %}<span class="count">{{ rules | length }}</span>{% endif %}
+      </a>
       {% endif %}
-      {% if conn.connected %}
+    </nav>
+
+    <div class="rail-foot">
+      <div class="row">
+        <span class="dot {{ 'bad' if not conn.connected else ('warn' if not webhook_ready else '') }}"></span>
+        <span>{{ 'Connected' if conn.connected else 'Not connected' }}</span>
+        {% if conn.mock %}<span class="pill">demo</span>{% endif %}
+      </div>
+      <div class="row">
+        <span class="dot {{ 'idle' if not webhook_ready else '' }}"></span>
+        <span>{{ 'Webhook ready' if webhook_ready else 'Webhook setup baaki' }}</span>
+      </div>
+      {% if d.last_sync %}
+      <div class="row">
+        <span class="dot {{ 'bad' if d.last_sync.status == 'error' else 'idle' }}"></span>
+        <span>Sync {{ d.last_sync.at or '—' }}</span>
+      </div>
+      {% endif %}
+      <div class="row" style="font-size:11px;color:var(--faint)">
+        Data: Instagram Graph API · metrics 48 ghante tak late
+      </div>
+    </div>
+  </aside>
+
+  <!-- ================= main ================= -->
+  <main>
+    <header class="topbar">
+      <div>
+        <h1 id="view-title">Overview</h1>
+        <div class="crumb" id="view-crumb">
+          {% if d.account.username %}@{{ d.account.username }} · {{ d.kpi.reels_tracked }} reels tracked
+          {% else %}Instagram account jodein{% endif %}
+        </div>
+      </div>
+      <div class="spacer"></div>
+      <div class="toolbar">
+        {% if accounts | length > 1 %}
+        <form method="post" action="/account" style="margin:0">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <select name="ig_account_id" class="ctl" onchange="this.form.submit()" aria-label="Account chunein">
+            {% for a in accounts %}
+            <option value="{{ a.id }}" {% if a.id == active_id %}selected{% endif %}>@{{ a.username or a.id }}</option>
+            {% endfor %}
+          </select>
+        </form>
+        {% endif %}
+        {% if conn.connected %}
         <form method="post" action="/sync" style="margin:0">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <button class="btn primary" type="submit" {% if syncing %}disabled{% endif %}>
-            {{ 'Sync chal raha hai…' if syncing else 'Ab sync karein' }}
+            {{ 'Sync chal raha hai…' if syncing else 'Sync now' }}
           </button>
         </form>
         <form method="post" action="/disconnect" style="margin:0">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <button class="btn ghost" type="submit">Disconnect</button>
         </form>
-      {% else %}
-        <a class="btn primary" href="/connect">Instagram se connect karein</a>
+        {% else %}
+        <a class="btn primary" href="/connect">Connect Instagram</a>
+        {% endif %}
+      </div>
+    </header>
+
+    <div class="content">
+
+      {% if connected_flag %}
+        <div class="notice good"><span class="mark2"></span>
+          <span>Account connect ho gaya. Pehla sync chalu hai — insights me 48 ghante tak delay ho sakta hai.</span></div>
       {% endif %}
-      <a class="btn ghost" href="/connect">+ Account jodein</a>
-    </div>
-  </div>
-</header>
-
-<div class="wrap">
-
-  {% if connected_flag %}
-    <div class="banner good"><span class="dot"></span>
-      <span>Instagram connect ho gaya. Pehla sync chalu hai — reels ki insights me 48 ghante tak delay ho sakta hai.</span></div>
-  {% endif %}
-  {% if error %}
-    <div class="banner bad"><span class="dot"></span><span>Connect nahi hua: {{ error }}</span></div>
-  {% endif %}
-  {% if syncing %}
-    <div class="banner good"><span class="dot"></span>
-      <span>Sync background me chal raha hai. Khatam hone tak purana data dikhega, phir page refresh karein.</span></div>
-  {% endif %}
-  {% if d.last_sync and d.last_sync.status == 'error' %}
-    <div class="banner bad"><span class="dot"></span><span>Sync fail hua: {{ d.last_sync.message }}</span></div>
-  {% endif %}
-  {% if d.last_sync and d.last_sync.status == 'ok' and d.kpi.reels_tracked == 0 %}
-    <div class="banner bad"><span class="dot"></span>
-      <span>Sync chala par is account par koi reel nahi mila. Account change karein, ya login me "Edit settings" se saare accounts share karein.</span></div>
-  {% endif %}
-
-  {% if not conn.connected %}
-  <section class="card connect">
-    <h2>Apna Instagram account jodein</h2>
-    <p class="sub">Button dabane par Instagram ka apna login aur permission screen khulega — wahi flow jo paid
-      analytics apps use karte hain. Aapka password is app ke paas kabhi nahi aata.</p>
-    <a class="btn primary" href="/connect" style="font-size:14.5px;padding:12px 16px">Connect with Instagram</a>
-    <ol>
-      <li>Account Business ya Creator hona chahiye (personal account connect nahi hota).</li>
-      <li>Permission screen par <b>Instagram insights</b> access maanga jayega — approve karein.</li>
-      <li>Wapas aate hi data sync shuru ho jayega; roz subah apne aap update hota rahega.</li>
-      {% if not conn.configured %}
-      <li><b>Setup baaki hai:</b> Render ke environment me <code>IG_APP_ID</code> aur <code>IG_APP_SECRET</code> daalein.
-          Redirect URI: <code>{{ redirect_uri }}</code></li>
+      {% if error %}
+        <div class="notice bad"><span class="mark2"></span><span>Connect nahi hua: {{ error }}</span></div>
       {% endif %}
-    </ol>
-  </section>
-  {% endif %}
+      {% if syncing %}
+        <div class="notice good"><span class="mark2"></span>
+          <span>Sync chal raha hai. Khatam hone tak purana data dikhega, phir page refresh karein.</span></div>
+      {% endif %}
+      {% if d.last_sync and d.last_sync.status == 'error' %}
+        <div class="notice bad"><span class="mark2"></span><span>Sync fail hua: {{ d.last_sync.message }}</span></div>
+      {% endif %}
+      {% if d.last_sync and d.last_sync.status == 'ok' and d.kpi.reels_tracked == 0 %}
+        <div class="notice bad"><span class="mark2"></span>
+          <span>Sync chala par is account par koi reel nahi mila. Account change karein ya login me "Edit settings" se accounts share karein.</span></div>
+      {% endif %}
 
-  <div class="kpis">
-    <div class="kpi">
-      <div class="label">Followers</div>
-      <div class="value">{{ d.kpi.followers | compact }}</div>
-      <div class="foot">{{ '@' ~ d.account.username if d.account.username else '—' }}</div>
-    </div>
+      {% if not conn.connected %}
+      <section class="card" style="margin-bottom:18px">
+        <div class="card-head" style="border-bottom:0">
+          <div>
+            <h3>Apna Instagram account jodein</h3>
+            <p>Official login — password app ke paas kabhi nahi aata.</p>
+          </div>
+          <a class="btn primary" href="/connect">Connect with Instagram</a>
+        </div>
+        <div class="card-body" style="padding-top:0">
+          <ol style="margin:0;padding-left:18px;color:var(--muted);font-size:12.5px;line-height:1.7">
+            <li>Account Business ya Creator hona chahiye.</li>
+            <li>Permission screen par <b>Instagram insights</b> approve karein.</li>
+            <li>Wapas aate hi sync shuru — roz subah apne aap.</li>
+            {% if not conn.configured %}
+            <li>Setup baaki: Render me <code>IG_APP_ID</code> / <code>IG_APP_SECRET</code>. Redirect URI:
+              <code>{{ redirect_uri }}</code></li>
+            {% endif %}
+          </ol>
+        </div>
+      </section>
+      {% endif %}
 
-    <div class="kpi">
-      <div class="label">Views · 7 din</div>
-      <div class="value{% if d.kpi.views_7d is none %} dash{% endif %}">{{ d.kpi.views_7d | compact }}</div>
-      <div class="foot">
-        {% if d.kpi.views_7d_source == 'reels' %}reels ke jod se
-        {% elif d.trend.delta_pct is not none %}
-          <span class="delta {{ 'up' if d.trend.delta_pct >= 0 else 'down' }}">{{ d.trend.delta_pct | signed }}</span>
-          <span>pichhle hafte se</span>
-        {% else %}—{% endif %}
-      </div>
-    </div>
+      <!-- ================= OVERVIEW ================= -->
+      <section class="view is-active" id="view-overview" role="tabpanel" aria-labelledby="t-overview">
 
-    <div class="kpi">
-      <div class="label">Reach · 7 din</div>
-      <div class="value{% if d.kpi.reach_7d is none %} dash{% endif %}">{{ d.kpi.reach_7d | compact }}</div>
-      <div class="foot">
-        {% if d.kpi.reach_7d_source == 'reels' %}reels ke jod se
-        {% elif d.trend.reach_prev_7d is not none %}pichhla {{ d.trend.reach_prev_7d | compact }}
-        {% else %}—{% endif %}
-      </div>
-    </div>
+        <div class="kpis section">
+          <div class="kpi">
+            <div class="label">Followers</div>
+            <div class="value">{{ d.kpi.followers | compact }}</div>
+            <div class="foot">{{ '@' ~ d.account.username if d.account.username else '—' }}</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Views · 7 din</div>
+            <div class="value{% if d.kpi.views_7d is none %} dim{% endif %}">{{ d.kpi.views_7d | compact }}</div>
+            <div class="foot">
+              {% if d.kpi.views_7d_source == 'reels' %}reels ke jod se
+              {% elif d.trend.delta_pct is not none %}
+                <span class="delta {{ 'up' if d.trend.delta_pct >= 0 else 'down' }}">
+                  {{ '▲' if d.trend.delta_pct >= 0 else '▼' }} {{ d.trend.delta_pct | signed }}</span>
+                <span>pichhle hafte se</span>
+              {% else %}—{% endif %}
+            </div>
+            <div class="spark" id="spark-views"></div>
+          </div>
+          <div class="kpi">
+            <div class="label">Reach · 7 din</div>
+            <div class="value{% if d.kpi.reach_7d is none %} dim{% endif %}">{{ d.kpi.reach_7d | compact }}</div>
+            <div class="foot">
+              {% if d.kpi.reach_7d_source == 'reels' %}reels ke jod se
+              {% elif d.trend.reach_prev_7d is not none %}pichhla {{ d.trend.reach_prev_7d | compact }}
+              {% else %}—{% endif %}
+            </div>
+          </div>
+          <div class="kpi">
+            <div class="label">Avg engagement</div>
+            <div class="value{% if d.kpi.avg_eng_rate is none %} dim{% endif %}">{{ d.kpi.avg_eng_rate | pct }}</div>
+            <div class="foot">median views {{ d.kpi.median_views | compact }}</div>
+          </div>
+        </div>
 
-    <div class="kpi">
-      <div class="label">Avg engagement</div>
-      <div class="value{% if d.kpi.avg_eng_rate is none %} dash{% endif %}">{{ d.kpi.avg_eng_rate | pct }}</div>
-      <div class="foot">median views {{ d.kpi.median_views | compact }}</div>
-    </div>
-  </div>
-
-  <section class="card">
-    <div class="cardhead">
-      <div>
-        <h2>Kya theek karein</h2>
-        <p class="sub" style="margin-bottom:0">Aapke apne reels ke data se nikle observations — koi generic advice nahi.</p>
-      </div>
-    </div>
-    <div class="obs" style="margin-top:14px">
-      {% for o in d.observations %}
-      <div class="item {{ o.tone }}">
-        <div class="t">{{ o.title }}</div>
-        <div class="x">{{ o.text }}</div>
-      </div>
-      {% endfor %}
-    </div>
-  </section>
-
-  <section class="card">
-    <div class="cardhead">
-      <div>
-        <h2>Har reel ka performance</h2>
-        <p class="sub" style="margin-bottom:0">
-          Last {{ d.charts.bars.views | length }} reels. Dashed line aapka median ({{ d.kpi.median_views | num }}) hai —
-          usse upar wale reels aapke normal se better chale.
-        </p>
-      </div>
-      <div class="seg" role="group" aria-label="Chart metric">
-        <button type="button" id="seg-views" aria-pressed="true">Views</button>
-        <button type="button" id="seg-reach" aria-pressed="false">Reach</button>
-      </div>
-    </div>
-    <div class="chartbox" id="bars" role="img"
-         aria-label="Har reel ke views ka bar chart, median line ke saath"></div>
-    <div class="legend">
-      <span><i class="k-views"></i>Views</span>
-      <span><i class="k-reach"></i>Reach</span>
-      <span><i class="k-median"></i>Median line</span>
-    </div>
-  </section>
-
-  <section class="card">
-    <h2>Hook vs retention</h2>
-    <p class="sub">X = skip rate (kam better) · Y = average watch time. Top-left = strong hook, strong retention.
-      Bade dots zyada views wale reels hain.</p>
-    <div class="chartbox" id="scatter" role="img"
-         aria-label="Skip rate aur average watch time ka scatter chart"></div>
-  </section>
-
-  <section class="card">
-    <h2>Reel by reel comparison</h2>
-    <p class="sub">Header par tap karke sort karein. "vs median" aapke hi reels ka median hai, kisi doosre account ka nahi.</p>
-    <div class="scroll">
-      <table id="reels">
-        <thead>
-          <tr>
-            <th data-k="posted_at" data-t="text" scope="col">Reel</th>
-            <th data-k="views" scope="col">Views</th>
-            <th data-k="reach" scope="col">Reach</th>
-            <th data-k="watch_s" scope="col">Watch</th>
-            <th data-k="skip_rate" scope="col">Skip</th>
-            <th data-k="saves" scope="col">Saves</th>
-            <th data-k="eng_rate" scope="col">Eng</th>
-            <th data-k="vs_median" scope="col">vs median</th>
-            <th data-k="percentile" scope="col">Top %</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for r in d.reels %}
-          <tr>
-            <td>
-              <div class="reel">
-                {% if r.thumbnail %}
-                  <img class="thumb" src="{{ r.thumbnail }}" alt="" loading="lazy" width="38" height="48">
-                {% else %}
-                  <div class="thumb" aria-hidden="true">▶</div>
-                {% endif %}
-                <div style="min-width:0">
-                  <div class="cap">
-                    {% if r.permalink %}<a href="{{ r.permalink }}" target="_blank" rel="noopener">{{ r.short_caption }}</a>
-                    {% else %}{{ r.short_caption }}{% endif %}
-                  </div>
-                  <div class="meta">
-                    <span>{{ r.posted_label }}</span>
-                    <span class="badge {{ r.verdict }}">{{ r.verdict }}</span>
-                  </div>
+        <div class="grid-2">
+          <div class="stack">
+            <div class="section">
+              <div class="section-head">
+                <div>
+                  <div class="eyebrow">Diagnostics</div>
+                  <h2>Kya theek karein</h2>
+                  <p>Aapke apne reels ke data se nikle observations — generic advice nahi.</p>
                 </div>
               </div>
-            </td>
-            <td class="num" data-v="{{ r.views if r.views is not none else -1 }}">{{ r.views | num }}</td>
-            <td class="num" data-v="{{ r.reach if r.reach is not none else -1 }}">{{ r.reach | num }}</td>
-            <td class="num" data-v="{{ r.watch_s if r.watch_s is not none else -1 }}">{{ (r.watch_s ~ 's') if r.watch_s is not none else '—' }}</td>
-            <td class="num" data-v="{{ r.skip_rate if r.skip_rate is not none else -1 }}">{{ r.skip_rate | pct }}</td>
-            <td class="num" data-v="{{ r.saves if r.saves is not none else -1 }}">{{ r.saves | num }}</td>
-            <td class="num" data-v="{{ r.eng_rate if r.eng_rate is not none else -1 }}">{{ r.eng_rate | pct }}</td>
-            <td class="num {{ 'up' if (r.vs_median or 0) >= 0 else 'down' }}"
-                data-v="{{ r.vs_median if r.vs_median is not none else -999 }}">{{ r.vs_median | signed }}</td>
-            <td class="num" data-v="{{ r.percentile if r.percentile is not none else -1 }}">
-              {{ (r.percentile ~ '%') if r.percentile is not none else '—' }}
-            </td>
-          </tr>
-          {% endfor %}
-          {% if not d.reels %}
-          <tr><td colspan="9" class="empty">
-            Abhi koi reel data nahi. Account connect karke sync chalayein — pehla data 1-2 minute me aata hai.
-          </td></tr>
-          {% endif %}
-        </tbody>
-      </table>
-    </div>
-  </section>
+              <div class="obs">
+                {% for o in d.observations %}
+                <div class="item {{ o.tone }}">
+                  <div class="t">{{ o.title }}</div>
+                  <div class="x">{{ o.text }}</div>
+                </div>
+                {% endfor %}
+              </div>
+            </div>
 
+            <div class="card pad0">
+              <div class="card-head">
+                <div>
+                  <h3>Har reel ka performance</h3>
+                  <p>Last {{ d.charts.bars.views | length }} reels · dashed line aapka median ({{ d.kpi.median_views | num }})</p>
+                </div>
+                <div class="seg" role="group" aria-label="Chart metric">
+                  <button type="button" id="seg-views" aria-pressed="true">Views</button>
+                  <button type="button" id="seg-reach" aria-pressed="false">Reach</button>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="chart" id="bars" role="img" aria-label="Reels ka bar chart median line ke saath"></div>
+                <div class="legend">
+                  <span><i class="k1"></i>Views</span>
+                  <span><i class="k2"></i>Reach</span>
+                  <span><i class="k3"></i>Median line</span>
+                </div>
+              </div>
+            </div>
+          </div>
 
-  {% if engage %}
-  <section class="card" id="comments">
-    <div class="cardhead">
-      <div>
-        <h2>Comments &amp; automation</h2>
-        <p class="sub" style="margin-bottom:0">
-          Comment aane par public reply, DM (private reply) ya hide — sab official API se.
-          Ek comment par ek hi DM jata hai, aur wo bhi 7 din ke andar.
-        </p>
-      </div>
-      {% if not webhook_ready %}<span class="chip">webhook setup baaki</span>{% endif %}
-    </div>
+          <div class="stack">
+            <div class="card pad0">
+              <div class="card-head">
+                <div><h3>Hook vs retention</h3><p>Top-left = strong hook aur strong retention</p></div>
+              </div>
+              <div class="card-body">
+                <div class="chart" id="scatter" role="img" aria-label="Skip rate aur watch time scatter"></div>
+              </div>
+            </div>
 
-    {% if not webhook_ready %}
-    <div class="banner bad" style="margin-top:12px"><span class="dot"></span>
-      <span>Render me <code>IG_WEBHOOK_VERIFY_TOKEN</code> set karein, warna Instagram comments bhejega hi nahi.
-        Meta app me webhook URL: <code>https://reel-analytics.onrender.com/webhooks/instagram</code></span></div>
-    {% endif %}
+            <div class="card pad0">
+              <div class="card-head">
+                <div><h3>Best reels</h3><p>Aapke median se sabse aage</p></div>
+                <a class="btn sm ghost" href="#reels">Sab dekhein</a>
+              </div>
+              <div class="card-body" style="padding:8px 16px 14px">
+                {% for r in d.reels[:5] %}
+                <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line-2)">
+                  <div style="width:22px;font-size:11px;color:var(--faint);font-weight:650">{{ loop.index }}</div>
+                  <div style="min-width:0;flex:1">
+                    <div class="cap">{% if r.permalink %}<a href="{{ r.permalink }}" target="_blank" rel="noopener">{{ r.short_caption }}</a>{% else %}{{ r.short_caption }}{% endif %}</div>
+                    <div class="meta"><span>{{ r.posted_label }}</span><span class="pill {{ r.verdict }}">{{ r.verdict }}</span></div>
+                  </div>
+                  <div style="text-align:right">
+                    <div style="font-weight:650">{{ r.views | num }}</div>
+                    <div style="font-size:11px" class="{{ 'up' if (r.vs_median or 0) >= 0 else 'down' }}">{{ r.vs_median | signed }}</div>
+                  </div>
+                </div>
+                {% endfor %}
+                {% if not d.reels %}
+                <div class="empty"><strong>Abhi koi reel nahi</strong>Pehla sync chalayein.</div>
+                {% endif %}
+              </div>
+            </div>
 
-    <div class="obs" style="margin-top:14px">
-      {% for r in rules %}
-      <div class="item {{ 'good' if r.enabled else '' }}">
-        <div class="t">
-          "{{ r.keyword }}" <span class="badge">{{ r.match_type }}</span>
-          <span class="badge">{{ r.hits }} hits</span>
+            <div class="card pad0">
+              <div class="card-head"><div><h3>Sync</h3><p>{{ d.last_sync.at if d.last_sync else 'Abhi nahi hua' }}</p></div>
+                <span class="pill {{ 'outlier' if d.last_sync and d.last_sync.status == 'ok' else ('weak' if d.last_sync and d.last_sync.status == 'error' else '') }}">
+                  {{ d.last_sync.status if d.last_sync else '—' }}</span>
+              </div>
+              <div class="card-body" style="font-size:12px;color:var(--muted)">
+                {% if d.last_sync and d.last_sync.reels %}{{ d.last_sync.reels }} reels is run me{% endif %}
+                {% if d.last_sync and d.last_sync.message %}<div style="margin-top:6px">{{ d.last_sync.message }}</div>{% endif %}
+                <div style="margin-top:8px">Jo metric API nahi deta wo "—" dikhta hai, 0 nahi.</div>
+              </div>
+            </div>
+          </div>
         </div>
-        <div class="x">
-          {% if r.public_reply %}Reply: {{ r.public_reply }}<br>{% endif %}
-          {% if r.dm_text %}DM: {{ r.dm_text }}<br>{% endif %}
-          {% if r.hide_comment %}Comment hide hoga{% endif %}
-          {% if not r.public_reply and not r.dm_text and not r.hide_comment %}Koi action set nahi hai{% endif %}
+      </section>
+
+      <!-- ================= REELS ================= -->
+      <section class="view" id="view-reels" role="tabpanel" aria-labelledby="t-reels">
+        <div class="card pad0">
+          <div class="table-tools">
+            <div class="search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input id="reel-search" type="search" placeholder="Caption search… (press /)" aria-label="Reels search karein">
+            </div>
+            <div class="chips" id="verdict-chips" role="group" aria-label="Filter">
+              <button class="chip-f" type="button" data-f="all" aria-pressed="true">Sab</button>
+              <button class="chip-f" type="button" data-f="outlier" aria-pressed="false">Outlier</button>
+              <button class="chip-f" type="button" data-f="strong" aria-pressed="false">Strong</button>
+              <button class="chip-f" type="button" data-f="normal" aria-pressed="false">Normal</button>
+              <button class="chip-f" type="button" data-f="weak" aria-pressed="false">Weak</button>
+            </div>
+          </div>
+          <div class="tablewrap">
+            <table id="reels">
+              <thead>
+                <tr>
+                  <th data-k="posted_at" data-t="text" scope="col">Reel</th>
+                  <th data-k="views" scope="col">Views</th>
+                  <th data-k="reach" scope="col">Reach</th>
+                  <th data-k="watch_s" scope="col">Watch</th>
+                  <th data-k="skip_rate" scope="col">Skip</th>
+                  <th data-k="saves" scope="col">Saves</th>
+                  <th data-k="eng_rate" scope="col">Eng</th>
+                  <th data-k="vs_median" scope="col">vs median</th>
+                  <th data-k="percentile" scope="col">Top %</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for r in d.reels %}
+                <tr data-verdict="{{ r.verdict }}" data-caption="{{ r.caption | lower }}">
+                  <td>
+                    <div class="reel">
+                      {% if r.thumbnail %}
+                        <img class="thumb" src="{{ r.thumbnail }}" alt="" loading="lazy" width="34" height="44">
+                      {% else %}
+                        <div class="thumb" aria-hidden="true">▶</div>
+                      {% endif %}
+                      <div style="min-width:0">
+                        <div class="cap">
+                          {% if r.permalink %}<a href="{{ r.permalink }}" target="_blank" rel="noopener">{{ r.short_caption }}</a>
+                          {% else %}{{ r.short_caption }}{% endif %}
+                        </div>
+                        <div class="meta"><span>{{ r.posted_label }}</span><span class="pill {{ r.verdict }}">{{ r.verdict }}</span></div>
+                      </div>
+                    </div>
+                  </td>
+                  <td data-v="{{ r.views if r.views is not none else -1 }}">{{ r.views | num }}</td>
+                  <td data-v="{{ r.reach if r.reach is not none else -1 }}">{{ r.reach | num }}</td>
+                  <td data-v="{{ r.watch_s if r.watch_s is not none else -1 }}">{{ (r.watch_s ~ 's') if r.watch_s is not none else '—' }}</td>
+                  <td data-v="{{ r.skip_rate if r.skip_rate is not none else -1 }}">{{ r.skip_rate | pct }}</td>
+                  <td data-v="{{ r.saves if r.saves is not none else -1 }}">{{ r.saves | num }}</td>
+                  <td data-v="{{ r.eng_rate if r.eng_rate is not none else -1 }}">{{ r.eng_rate | pct }}</td>
+                  <td data-v="{{ r.vs_median if r.vs_median is not none else -999 }}"
+                      class="{{ 'up' if (r.vs_median or 0) >= 0 else 'down' }}">{{ r.vs_median | signed }}</td>
+                  <td data-v="{{ r.percentile if r.percentile is not none else -1 }}">
+                    {{ (r.percentile ~ '%') if r.percentile is not none else '—' }}</td>
+                </tr>
+                {% endfor %}
+                {% if not d.reels %}
+                <tr><td colspan="9" class="empty"><strong>Koi reel nahi</strong>Account connect karke sync chalayein.</td></tr>
+                {% endif %}
+              </tbody>
+            </table>
+          </div>
         </div>
-        <div class="actions" style="margin-top:8px">
-          <form method="post" action="/rules/{{ r.id }}/toggle" style="margin:0">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
-            <button class="btn" type="submit" style="min-height:32px;padding:5px 10px;font-size:12px">
-              {{ 'Band karein' if r.enabled else 'Chalu karein' }}
-            </button>
-          </form>
-          <form method="post" action="/rules/{{ r.id }}/delete" style="margin:0">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
-            <button class="btn ghost" type="submit" style="min-height:32px;padding:5px 10px;font-size:12px">Delete</button>
-          </form>
+      </section>
+
+      {% if engage %}
+      <!-- ================= COMMENTS ================= -->
+      <section class="view" id="view-comments" role="tabpanel" aria-labelledby="t-comments">
+        {% if not webhook_ready %}
+        <div class="notice bad"><span class="mark2"></span>
+          <span>Webhook setup baaki: Render me <code>IG_WEBHOOK_VERIFY_TOKEN</code> set karein, warna comments nahi aayenge.
+            Callback URL: <code>https://reel-analytics.onrender.com/webhooks/instagram</code></span></div>
+        {% endif %}
+        <div class="card pad0">
+          <div class="card-head">
+            <div><h3>Naye comments</h3><p>Reply ya hide seedha yahan se — official API</p></div>
+            <span class="pill">{{ comments | length }}</span>
+          </div>
+          <div class="card-body">
+            <div class="obs">
+              {% for c in comments %}
+              <div class="item">
+                <div class="t">@{{ c.author or 'unknown' }}
+                  {% if c.hidden %}<span class="pill weak">hidden</span>{% endif %}
+                  {% if c.replied %}<span class="pill strong">replied</span>{% endif %}
+                  {% if c.dm_sent %}<span class="pill outlier">DM bheja</span>{% endif %}
+                </div>
+                <div class="x">{{ c.text }}</div>
+                <div class="meta" style="margin:4px 0 8px">{{ c.created_at or '' }}</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <form method="post" action="/comments/{{ c.id }}/reply" style="margin:0;display:flex;gap:6px;flex:1;min-width:200px">
+                    <input type="hidden" name="csrf" value="{{ csrf }}">
+                    <input name="text" placeholder="Reply likhein" required
+                           style="font:inherit;font-size:12.5px;padding:7px 9px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);flex:1;min-height:34px">
+                    <button class="btn sm" type="submit">Reply</button>
+                  </form>
+                  <form method="post" action="/comments/{{ c.id }}/hide" style="margin:0">
+                    <input type="hidden" name="csrf" value="{{ csrf }}">
+                    <button class="btn sm ghost" type="submit">{{ 'Unhide' if c.hidden else 'Hide' }}</button>
+                  </form>
+                </div>
+              </div>
+              {% endfor %}
+              {% if not comments %}
+              <div class="item"><div class="t">Abhi koi comment nahi</div>
+                <div class="x">Webhook set hone ke baad naye comments yahan aayenge.</div></div>
+              {% endif %}
+            </div>
+          </div>
         </div>
-      </div>
-      {% endfor %}
-      {% if not rules %}
-      <div class="item"><div class="t">Abhi koi rule nahi</div>
-        <div class="x">Neeche se ek rule banayein — jaise keyword "link" par DM me link bhejna.</div></div>
+      </section>
+
+      <!-- ================= AUTOMATIONS ================= -->
+      <section class="view" id="view-automations" role="tabpanel" aria-labelledby="t-automations">
+        <div class="grid-2">
+          <div class="card pad0">
+            <div class="card-head">
+              <div><h3>Rules</h3><p>Keyword → public reply / DM / hide</p></div>
+              <span class="pill">{{ rules | length }}</span>
+            </div>
+            <div class="card-body">
+              <div class="obs">
+                {% for r in rules %}
+                <div class="item {{ 'good' if r.enabled else '' }}">
+                  <div class="t">"{{ r.keyword }}"
+                    <span class="pill">{{ r.match_type }}</span>
+                    <span class="pill">{{ r.hits }} hits</span>
+                    {% if not r.enabled %}<span class="pill weak">off</span>{% endif %}
+                  </div>
+                  <div class="x">
+                    {% if r.public_reply %}Reply: {{ r.public_reply }}<br>{% endif %}
+                    {% if r.dm_text %}DM: {{ r.dm_text }}<br>{% endif %}
+                    {% if r.hide_comment %}Comment hide hoga{% endif %}
+                    {% if not r.public_reply and not r.dm_text and not r.hide_comment %}Koi action set nahi{% endif %}
+                  </div>
+                  <div style="display:flex;gap:6px;margin-top:8px">
+                    <form method="post" action="/rules/{{ r.id }}/toggle" style="margin:0">
+                      <input type="hidden" name="csrf" value="{{ csrf }}">
+                      <button class="btn sm" type="submit">{{ 'Band' if r.enabled else 'Chalu' }}</button>
+                    </form>
+                    <form method="post" action="/rules/{{ r.id }}/delete" style="margin:0">
+                      <input type="hidden" name="csrf" value="{{ csrf }}">
+                      <button class="btn sm ghost" type="submit">Delete</button>
+                    </form>
+                  </div>
+                </div>
+                {% endfor %}
+                {% if not rules %}
+                <div class="item"><div class="t">Abhi koi rule nahi</div>
+                  <div class="x">Right side form se pehla rule banayein.</div></div>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+
+          <div class="card pad0">
+            <div class="card-head"><div><h3>Naya rule</h3><p>Meta limits khud lagti hain: 1 DM per comment, 7 din, 24h cooldown</p></div></div>
+            <div class="card-body">
+              <form method="post" action="/rules" class="formgrid">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <div class="field">
+                  <label for="kw">Keyword</label>
+                  <input id="kw" name="keyword" placeholder="link" required>
+                </div>
+                <div class="field">
+                  <label for="mt">Match</label>
+                  <select id="mt" name="match_type">
+                    <option value="contains">Contains</option>
+                    <option value="exact">Exact</option>
+                  </select>
+                </div>
+                <div class="field wide">
+                  <label for="pr">Public reply (optional)</label>
+                  <input id="pr" name="public_reply" placeholder="DM bhej diya ✅">
+                </div>
+                <div class="field wide">
+                  <label for="dm">DM text (optional)</label>
+                  <input id="dm" name="dm_text" placeholder="Ye raha link: …">
+                </div>
+                <label class="check wide"><input type="checkbox" name="hide_comment" value="1"> Comment hide karein (spam)</label>
+                <div class="wide"><button class="btn primary" type="submit">Rule add karein</button></div>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
       {% endif %}
-    </div>
 
-    <form method="post" action="/rules" style="margin-top:14px;display:grid;gap:8px">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <div style="display:grid;gap:8px;grid-template-columns:1fr 1fr">
-        <input name="keyword" placeholder="Keyword (jaise: link)" required
-               style="font:inherit;font-size:13px;padding:9px 11px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--ink)">
-        <select name="match_type" aria-label="Match type"
-                style="font:inherit;font-size:13px;padding:9px 11px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--ink)">
-          <option value="contains">Contains</option>
-          <option value="exact">Exact</option>
-        </select>
-      </div>
-      <input name="public_reply" placeholder="Public reply (optional)"
-             style="font:inherit;font-size:13px;padding:9px 11px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--ink)">
-      <input name="dm_text" placeholder="DM text (optional)"
-             style="font:inherit;font-size:13px;padding:9px 11px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--ink)">
-      <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)">
-        <input type="checkbox" name="hide_comment" value="1"> Comment hide karein (spam ke liye)
-      </label>
-      <button class="btn primary" type="submit" style="justify-self:start">Rule add karein</button>
-    </form>
-
-    <h2 style="margin-top:20px">Naye comments</h2>
-    <p class="sub">Webhook se aaye comments. Reply ya hide seedha yahan se.</p>
-    <div class="obs">
-      {% for c in comments %}
-      <div class="item">
-        <div class="t">@{{ c.author or 'unknown' }}
-          {% if c.hidden %}<span class="badge weak">hidden</span>{% endif %}
-          {% if c.replied %}<span class="badge strong">replied</span>{% endif %}
-          {% if c.dm_sent %}<span class="badge outlier">DM bheja</span>{% endif %}
-        </div>
-        <div class="x">{{ c.text }}</div>
-        <div class="meta" style="margin-top:4px">{{ c.created_at or '' }}</div>
-        <div class="actions" style="margin-top:8px">
-          <form method="post" action="/comments/{{ c.id }}/reply" style="margin:0;display:flex;gap:6px">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
-            <input name="text" placeholder="Reply likhein" required
-                   style="font:inherit;font-size:12.5px;padding:7px 9px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);min-width:140px">
-            <button class="btn" type="submit" style="min-height:34px;padding:6px 10px;font-size:12px">Reply</button>
-          </form>
-          <form method="post" action="/comments/{{ c.id }}/hide" style="margin:0">
-            <input type="hidden" name="csrf" value="{{ csrf }}">
-            <button class="btn ghost" type="submit" style="min-height:34px;padding:6px 10px;font-size:12px">
-              {{ 'Unhide' if c.hidden else 'Hide' }}
-            </button>
-          </form>
-        </div>
-      </div>
-      {% endfor %}
-      {% if not comments %}
-      <div class="item"><div class="t">Abhi koi comment nahi</div>
-        <div class="x">Webhook set hone ke baad naye comments yahan aayenge.</div></div>
-      {% endif %}
     </div>
-  </section>
-  {% endif %}
-
-  <footer>
-    <div class="syncrow">
-      {% if d.last_sync %}
-        <span>Last sync: {{ d.last_sync.at or "—" }}</span>
-        <span class="pill {{ 'ok' if d.last_sync.status == 'ok' else 'error' }}">{{ d.last_sync.status or '—' }}</span>
-        {% if d.last_sync.reels %}<span>{{ d.last_sync.reels }} reels</span>{% endif %}
-      {% else %}
-        <span>Abhi sync nahi hua.</span>
-      {% endif %}
-    </div>
-    {% if d.last_sync and d.last_sync.message %}<div>{{ d.last_sync.message }}</div>{% endif %}
-    <div style="margin-top:6px">Data: Instagram Graph API (official). Metrics 48 ghante tak late aa sakte hain;
-      jo metric available nahi hota woh "—" dikhta hai, 0 nahi.</div>
-  </footer>
+  </main>
 </div>
+
+<!-- mobile bottom nav -->
+<nav class="tabbar" aria-label="Views">
+  <a href="#overview" data-view="overview" aria-current="page">
+    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 13h6V4H4v9Zm0 7h6v-4H4v4Zm10 0h6v-9h-6v9Zm0-16v4h6V4h-6Z"/></svg>
+    Overview
+  </a>
+  <a href="#reels" data-view="reels">
+    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3V9Z"/></svg>
+    Reels
+  </a>
+  {% if engage %}
+  <a href="#comments" data-view="comments">
+    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 15a3 3 0 0 1-3 3H8l-4 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v9Z"/></svg>
+    Comments
+  </a>
+  <a href="#automations" data-view="automations">
+    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg>
+    Rules
+  </a>
+  {% endif %}
+</nav>
 
 <script>
 (function(){
   "use strict";
   var bars = {{ d.charts.bars | tojson }};
   var scatter = {{ d.charts.scatter | tojson }};
+  var daily = {{ d.charts.daily | tojson }};
   var NS = "http://www.w3.org/2000/svg";
-  var css = getComputedStyle(document.documentElement);
-  function token(name, fallback){ return (css.getPropertyValue(name) || fallback).trim(); }
-
-  var COL = {
-    accent: token("--accent", "#4f46e5"),
-    accentSoft: token("--accent-soft", "#eef2ff"),
-    accentLine: token("--accent-line", "#c7d2fe"),
-    line: token("--line", "#e6eaf0"),
-    line2: token("--line-2", "#eef1f6"),
-    muted: token("--muted", "#64748b"),
-    faint: token("--faint", "#94a3b8"),
-    good: token("--good", "#047857")
+  var root = getComputedStyle(document.documentElement);
+  function tok(n, f){ return (root.getPropertyValue(n) || f).trim(); }
+  var C = {
+    accent: tok("--accent","#4338ca"), accentSoft: tok("--accent-soft","#eef0ff"),
+    accentLine: tok("--accent-line","#d5d9ff"), line: tok("--line","#e8eaee"),
+    line2: tok("--line-2","#f0f2f5"), faint: tok("--faint","#98a1ad"),
+    muted: tok("--muted","#69747f"), good: tok("--good","#0f766e"),
+    panel: tok("--panel","#fff")
   };
+  var TITLES = {overview:"Overview", reels:"Reels", comments:"Comments", automations:"Automations"};
 
   function el(tag, attrs, text){
-    var node = document.createElementNS(NS, tag);
-    for (var k in attrs) node.setAttribute(k, attrs[k]);
-    if (text !== undefined) node.textContent = text;
-    return node;
+    var n = document.createElementNS(NS, tag);
+    for (var k in attrs) n.setAttribute(k, attrs[k]);
+    if (text !== undefined) n.textContent = text;
+    return n;
   }
   function fmt(n){
     n = Math.round(n || 0);
-    if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, "") + "M";
-    if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, "") + "K";
+    if (n >= 1e6) return (n/1e6).toFixed(1).replace(/\.0$/,"") + "M";
+    if (n >= 1e3) return (n/1e3).toFixed(1).replace(/\.0$/,"") + "K";
     return String(n);
   }
 
-  /* ---------------- bars ---------------- */
+  /* ---------- view routing ---------- */
+  var views = document.querySelectorAll(".view");
+  var links = document.querySelectorAll("[data-view]");
+  var titleEl = document.getElementById("view-title");
+  function show(name){
+    if (!TITLES[name]) name = "overview";
+    var found = false;
+    views.forEach(function(v){
+      var on = v.id === "view-" + name;
+      v.classList.toggle("is-active", on);
+      if (on) found = true;
+    });
+    if (!found) name = "overview";
+    links.forEach(function(a){
+      var on = a.getAttribute("data-view") === name;
+      if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
+    if (titleEl) titleEl.textContent = TITLES[name];
+    if (name === "overview") requestAnimationFrame(drawAll);
+    try { localStorage.setItem("ra_view", name); } catch (e) {}
+  }
+  links.forEach(function(a){
+    a.addEventListener("click", function(e){
+      var name = a.getAttribute("data-view");
+      if (!name) return;
+      e.preventDefault();
+      history.replaceState(null, "", "#" + name);
+      show(name);
+      window.scrollTo({top: 0, behavior: "smooth"});
+    });
+  });
+  var initial = (location.hash || "").replace("#", "") || "overview";
+  show(initial);
+
+  /* ---------- sparkline ---------- */
+  function drawSpark(host, rows){
+    if (!host || !rows || !rows.length) return;
+    var vals = rows.map(function(r){ return r.views || 0; });
+    if (!vals.some(Boolean)) return;
+    var W = 120, H = 34, max = Math.max.apply(null, vals) || 1;
+    var svg = el("svg", {viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none"});
+    var step = W / Math.max(1, vals.length - 1);
+    var d = vals.map(function(v, i){
+      return (i ? "L" : "M") + (i*step).toFixed(1) + "," + (H - (v/max)*H).toFixed(1);
+    }).join(" ");
+    svg.appendChild(el("path", {d: d, fill: "none", stroke: C.accent, "stroke-width": 1.5,
+      "stroke-linejoin": "round", "stroke-linecap": "round", opacity: .55}));
+    svg.appendChild(el("path", {d: d + " L" + W + "," + H + " L0," + H + " Z",
+      fill: C.accentSoft, stroke: "none", opacity: .5}));
+    host.textContent = "";
+    host.appendChild(svg);
+  }
+
+  /* ---------- bars ---------- */
   function drawBars(host, data, metric){
+    if (!host) return;
     host.textContent = "";
     var values = metric === "reach" ? data.reach : data.views;
     var n = values.length;
     if (!n){ host.textContent = "Data nahi hai."; return; }
 
-    var W = 860, H = 300, P = {t:16, r:10, b:34, l:44};
-    var max = Math.max.apply(null, values.concat([data.median || 0, 1])) * 1.12;
-    var svg = el("svg", {viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none", height: H});
-    svg.setAttribute("style", "height:auto");
-    var iw = W - P.l - P.r, ih = H - P.t - P.b;
-    var bw = iw / n;
+    var W = 900, H = 280, P = {t:14, r:8, b:26, l:42};
+    var max = Math.max.apply(null, values.concat([data.median || 0, 1])) * 1.1;
+    var svg = el("svg", {viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none"});
+    var iw = W - P.l - P.r, ih = H - P.t - P.b, bw = iw / n;
 
     for (var i = 0; i <= 4; i++){
-      var y = P.t + ih - (ih * i / 4);
+      var y = P.t + ih - ih * i / 4;
       svg.appendChild(el("line", {x1: P.l, x2: W - P.r, y1: y, y2: y,
-        stroke: i === 0 ? COL.line : COL.line2, "stroke-width": 1}));
-      svg.appendChild(el("text", {x: P.l - 8, y: y + 4, "text-anchor": "end",
-        "font-size": 11, fill: COL.faint}, fmt(max * i / 4)));
+        stroke: i ? C.line2 : C.line, "stroke-width": 1}));
+      svg.appendChild(el("text", {x: P.l - 7, y: y + 3.5, "text-anchor": "end",
+        "font-size": 9.5, fill: C.faint}, fmt(max * i / 4)));
     }
 
     values.forEach(function(v, i){
-      var x = P.l + i * bw + bw * 0.16;
-      var w = Math.max(2, bw * 0.68);
+      var x = P.l + i * bw + bw * 0.18, w = Math.max(2, bw * 0.64);
       var other = metric === "reach" ? data.views[i] : data.reach[i];
-      var otherMax = metric === "reach"
-        ? Math.max.apply(null, data.views.concat([1]))
-        : Math.max.apply(null, data.reach.concat([1]));
+      var otherMax = Math.max.apply(null, (metric === "reach" ? data.views : data.reach).concat([1]));
       if (other != null && otherMax > 0){
         var oh = Math.max(1, ih * other / otherMax);
         svg.appendChild(el("rect", {x: x, y: P.t + ih - oh, width: w, height: oh, rx: 2,
-          fill: COL.accentSoft, stroke: COL.accentLine, "stroke-width": .5}));
+          fill: C.accentSoft, stroke: C.accentLine, "stroke-width": .5}));
       }
       var h = Math.max(2, ih * (v || 0) / max);
-      var aboveMedian = data.median && v >= data.median;
-      svg.appendChild(el("rect", {x: x, y: P.t + ih - h, width: w, height: h, rx: 2,
-        fill: COL.accent, "fill-opacity": aboveMedian ? 1 : 0.55}));
-      var title = el("title", {}, (data.labels[i] || "") + " — " + Math.round(v || 0).toLocaleString("en-IN") +
-        " " + metric);
-      svg.lastChild.appendChild(title);
-
-      if (n <= 12 || i % Math.ceil(n / 7) === 0){
-        svg.appendChild(el("text", {x: x + w / 2, y: H - P.b + 16, "text-anchor": "middle",
-          "font-size": 10, fill: COL.faint}, (data.labels[i] || "").slice(0, 6)));
+      var above = data.median && v >= data.median;
+      var rect = el("rect", {x: x, y: P.t + ih - h, width: w, height: h, rx: 2,
+        fill: C.accent, opacity: above ? 1 : .5});
+      rect.appendChild(el("title", {}, (data.labels[i] || "") + " · " +
+        Math.round(v || 0).toLocaleString("en-IN") + " " + metric));
+      svg.appendChild(rect);
+      if (n <= 12 || i % Math.ceil(n / 8) === 0){
+        svg.appendChild(el("text", {x: x + w/2, y: H - 8, "text-anchor": "middle",
+          "font-size": 9.5, fill: C.faint}, (data.labels[i] || "").slice(0, 5)));
       }
     });
 
     if (data.median){
       var my = P.t + ih - ih * data.median / max;
       svg.appendChild(el("line", {x1: P.l, x2: W - P.r, y1: my, y2: my,
-        stroke: COL.good, "stroke-width": 1.5, "stroke-dasharray": "6 4"}));
-      var label = el("text", {x: W - P.r, y: my - 7, "text-anchor": "end",
-        "font-size": 11, fill: COL.good, "font-weight": 600},
-        "median " + fmt(data.median));
-      label.setAttribute("paint-order", "stroke");
-      label.setAttribute("stroke", token("--surface", "#fff"));
-      label.setAttribute("stroke-width", "3");
-      svg.appendChild(label);
+        stroke: C.good, "stroke-width": 1.5, "stroke-dasharray": "5 4"}));
+      var lbl = el("text", {x: W - P.r, y: my - 6, "text-anchor": "end", "font-size": 10,
+        "font-weight": 650, fill: C.good}, "median " + fmt(data.median));
+      lbl.setAttribute("paint-order", "stroke");
+      lbl.setAttribute("stroke", C.panel);
+      lbl.setAttribute("stroke-width", "3");
+      svg.appendChild(lbl);
     }
     host.appendChild(svg);
   }
 
-  /* ---------------- scatter ---------------- */
+  /* ---------- scatter ---------- */
   function drawScatter(host, pts){
+    if (!host) return;
     host.textContent = "";
     if (!pts || !pts.length){ host.textContent = "Skip rate / watch time data nahi hai."; return; }
-
-    var W = 860, H = 320, P = {t:16, r:16, b:38, l:46};
-    var xs = pts.map(function(p){ return p.x; });
-    var ys = pts.map(function(p){ return p.y; });
+    var W = 420, H = 300, P = {t:14, r:12, b:26, l:34};
+    var xs = pts.map(function(p){ return p.x; }), ys = pts.map(function(p){ return p.y; });
     var x0 = Math.max(0, Math.min.apply(null, xs) - 6), x1 = Math.min(100, Math.max.apply(null, xs) + 6);
-    var y0 = 0, y1 = Math.max.apply(null, ys) * 1.15;
+    var y1 = Math.max.apply(null, ys) * 1.15;
     var svg = el("svg", {viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none"});
-    svg.setAttribute("style", "height:auto");
     var iw = W - P.l - P.r, ih = H - P.t - P.b;
     function X(v){ return P.l + iw * (v - x0) / Math.max(1, x1 - x0); }
-    function Y(v){ return P.t + ih - ih * (v - y0) / Math.max(1, y1 - y0); }
+    function Y(v){ return P.t + ih - ih * v / Math.max(1, y1); }
 
     for (var i = 0; i <= 4; i++){
       var y = P.t + ih - ih * i / 4;
-      svg.appendChild(el("line", {x1: P.l, x2: W - P.r, y1: y, y2: y, stroke: COL.line2}));
-      svg.appendChild(el("text", {x: P.l - 8, y: y + 4, "text-anchor": "end",
-        "font-size": 11, fill: COL.faint}, (y1 * i / 4).toFixed(0) + "s"));
+      svg.appendChild(el("line", {x1: P.l, x2: W - P.r, y1: y, y2: y, stroke: C.line2}));
+      svg.appendChild(el("text", {x: P.l - 6, y: y + 3.5, "text-anchor": "end",
+        "font-size": 9, fill: C.faint}, (y1 * i / 4).toFixed(0) + "s"));
     }
+    var midX = X((x0 + x1) / 2), midY = Y(y1 / 2);
+    svg.appendChild(el("line", {x1: midX, x2: midX, y1: P.t, y2: P.t + ih, stroke: C.line, "stroke-dasharray": "3 3"}));
+    svg.appendChild(el("line", {x1: P.l, x2: W - P.r, y1: midY, y2: midY, stroke: C.line, "stroke-dasharray": "3 3"}));
+    svg.appendChild(el("text", {x: P.l + 2, y: P.t + 10, "font-size": 9, fill: C.faint}, "strong hook"));
 
-    var midX = X((x0 + x1) / 2), midY = Y((y0 + y1) / 2);
-    svg.appendChild(el("line", {x1: midX, x2: midX, y1: P.t, y2: P.t + ih,
-      stroke: COL.line, "stroke-dasharray": "4 4"}));
-    svg.appendChild(el("line", {x1: P.l, x2: W - P.r, y1: midY, y2: midY,
-      stroke: COL.line, "stroke-dasharray": "4 4"}));
-
-    svg.appendChild(el("text", {x: P.l + 4, y: P.t + 12, "font-size": 10.5, fill: COL.faint},
-      "strong hook · strong retention"));
-    svg.appendChild(el("text", {x: W - P.r, y: P.t + ih - 6, "text-anchor": "end",
-      "font-size": 10.5, fill: COL.faint}, "weak hook · low retention"));
-
-    var maxViews = Math.max.apply(null, pts.map(function(p){ return p.views || 0; })) || 1;
+    var maxV = Math.max.apply(null, pts.map(function(p){ return p.views || 0; })) || 1;
     pts.forEach(function(p){
-      var weight = (p.views || 0) / maxViews;
-      var r = 4 + weight * 4;
-      var c = el("circle", {cx: X(p.x), cy: Y(p.y), r: r.toFixed(1),
-        fill: COL.accent, "fill-opacity": (0.35 + weight * 0.45).toFixed(2)});
-      c.appendChild(el("title", {}, (p.label || "") + " · skip " + p.x + "% · watch " + p.y + "s · " +
-        (p.views || 0).toLocaleString("en-IN") + " views"));
+      var wgt = (p.views || 0) / maxV;
+      var c = el("circle", {cx: X(p.x), cy: Y(p.y), r: (3 + wgt * 4).toFixed(1),
+        fill: C.accent, opacity: (0.35 + wgt * 0.5).toFixed(2)});
+      c.appendChild(el("title", {}, (p.label || "") + " · skip " + p.x + "% · watch " + p.y + "s"));
       svg.appendChild(c);
     });
-
-    svg.appendChild(el("text", {x: W - P.r, y: H - 8, "text-anchor": "end",
-      "font-size": 10.5, fill: COL.faint}, "skip rate →"));
-    svg.appendChild(el("text", {x: P.l, y: H - 8, "font-size": 10.5, fill: COL.faint}, "← kam skip"));
+    svg.appendChild(el("text", {x: W - P.r, y: H - 6, "text-anchor": "end", "font-size": 9, fill: C.faint}, "skip →"));
     host.appendChild(svg);
   }
 
+  function drawAll(){
+    drawSpark(document.getElementById("spark-views"), daily);
+    drawBars(document.getElementById("bars"), bars, "views");
+    drawScatter(document.getElementById("scatter"), scatter);
+  }
+
+  var sv = document.getElementById("seg-views"), sr = document.getElementById("seg-reach");
   var host = document.getElementById("bars");
-  var segV = document.getElementById("seg-views");
-  var segR = document.getElementById("seg-reach");
-  if (host) drawBars(host, bars, "views");
-  if (segV && segR && host){
-    segV.addEventListener("click", function(){
-      segV.setAttribute("aria-pressed", "true"); segR.setAttribute("aria-pressed", "false");
+  if (sv && sr){
+    sv.addEventListener("click", function(){
+      sv.setAttribute("aria-pressed","true"); sr.setAttribute("aria-pressed","false");
       drawBars(host, bars, "views");
     });
-    segR.addEventListener("click", function(){
-      segR.setAttribute("aria-pressed", "true"); segV.setAttribute("aria-pressed", "false");
+    sr.addEventListener("click", function(){
+      sr.setAttribute("aria-pressed","true"); sv.setAttribute("aria-pressed","false");
       drawBars(host, bars, "reach");
     });
   }
-  var sc = document.getElementById("scatter");
-  if (sc) drawScatter(sc, scatter);
 
-  /* ---------------- sortable table ---------------- */
+  /* ---------- table: sort, filter, search ---------- */
   var table = document.getElementById("reels");
+  var searchInput = document.getElementById("reel-search");
+  var chips = document.querySelectorAll("#verdict-chips .chip-f");
+  var activeFilter = "all";
+
+  function rows(){ return Array.prototype.slice.call(table.querySelectorAll("tbody tr[data-verdict]")); }
+
+  function applyFilters(){
+    var q = (searchInput && searchInput.value || "").trim().toLowerCase();
+    rows().forEach(function(tr){
+      var okVerdict = activeFilter === "all" || tr.dataset.verdict === activeFilter;
+      var okText = !q || (tr.dataset.caption || "").indexOf(q) !== -1;
+      tr.style.display = (okVerdict && okText) ? "" : "none";
+    });
+  }
+
+  if (searchInput) searchInput.addEventListener("input", applyFilters);
+  Array.prototype.forEach.call(chips, function(chip){
+    chip.addEventListener("click", function(){
+      activeFilter = chip.dataset.f;
+      Array.prototype.forEach.call(chips, function(c){
+        c.setAttribute("aria-pressed", c === chip ? "true" : "false");
+      });
+      applyFilters();
+    });
+  });
+
   if (table){
     var ths = table.querySelectorAll("thead th");
     Array.prototype.forEach.call(ths, function(th, idx){
@@ -729,19 +1021,40 @@
         Array.prototype.forEach.call(ths, function(o){ o.setAttribute("aria-sort", "none"); });
         th.setAttribute("aria-sort", asc ? "ascending" : "descending");
         var body = table.querySelector("tbody");
-        var rows = Array.prototype.slice.call(body.querySelectorAll("tr")).filter(function(r){
-          return r.children.length > 1;
-        });
-        rows.sort(function(a, b){
+        rows().sort(function(a, b){
           var av = a.children[idx].dataset.v, bv = b.children[idx].dataset.v;
           if (av !== undefined && bv !== undefined) return asc ? (+av) - (+bv) : (+bv) - (+av);
           var at = a.children[idx].innerText, bt = b.children[idx].innerText;
           return asc ? at.localeCompare(bt) : bt.localeCompare(at);
-        });
-        rows.forEach(function(r){ body.appendChild(r); });
+        }).forEach(function(r){ body.appendChild(r); });
       });
     });
   }
+
+  /* ---------- keyboard ---------- */
+  document.addEventListener("keydown", function(e){
+    if (e.key === "/" && searchInput && document.activeElement !== searchInput){
+      e.preventDefault();
+      show("reels");
+      searchInput.focus();
+    }
+    if (e.key === "g" && !e.metaKey && !e.ctrlKey){
+      var once = function(ev){
+        if (ev.key === "o") { show("overview"); }
+        if (ev.key === "r") { show("reels"); }
+        if (ev.key === "c") { show("comments"); }
+        if (ev.key === "a") { show("automations"); }
+        document.removeEventListener("keydown", once);
+      };
+      document.addEventListener("keydown", once);
+    }
+  });
+
+  window.addEventListener("hashchange", function(){
+    show((location.hash || "#overview").replace("#", ""));
+  });
+
+  drawAll();
 })();
 </script>
 </body>
