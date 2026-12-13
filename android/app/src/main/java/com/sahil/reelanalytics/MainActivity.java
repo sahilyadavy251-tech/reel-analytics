@@ -78,8 +78,11 @@ public class MainActivity extends Activity {
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setWebViewClient(new DashboardClient());
 
-        refresh.setColorSchemeColors(0xFF4F46E5, 0xFF047857);
-        refresh.setOnRefreshListener(() -> web.reload());
+        // Page apne andar scroll karta hai (bottom tabs ke liye), isliye
+        // SwipeRefreshLayout ko pata nahi chalta ki page top par hai ya nahi -
+        // wo har halke drag par refresh kar deta tha. Pull-to-refresh ab page
+        // ke andar JS se hota hai, sirf jab sach me top par ho.
+        refresh.setEnabled(false);
 
         retry.setOnClickListener(v -> {
             errorView.setVisibility(View.GONE);
