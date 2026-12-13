@@ -376,6 +376,21 @@ def build_dashboard(session: Session, limit: int = 60, account_id: str | None = 
         "days": len(series),
     }
 
+    # ---- profile views (account-level, roz) ----
+    profile_series = [
+        {"date": row["date"], "value": row["profile_views"]}
+        for row in daily if row.get("profile_views") is not None
+    ]
+    profile_7d = [
+        s for s in profile_series if date.fromisoformat(s["date"]) >= w1_start
+    ]
+    profile_block = {
+        "series": profile_series[-60:],
+        "sum_7d": sum(s["value"] for s in profile_7d) if profile_7d else None,
+        "best": max(profile_7d, key=lambda s: s["value"], default=None) if profile_7d else None,
+        "days": len(profile_series),
+    }
+
     eng_rates = [r["eng_rate"] for r in rows if r["eng_rate"] is not None]
     last_sync = session.execute(select(SyncLog).order_by(SyncLog.id.desc()).limit(1)).scalars().first()
 
@@ -415,6 +430,7 @@ def build_dashboard(session: Session, limit: int = 60, account_id: str | None = 
         "reels": rows,
         "charts": {"bars": bars, "scatter": scatter, "daily": daily},
         "followers": followers_block,
+        "profile": profile_block,
         "observations": _observations(rows, stats, trend, followers),
         "last_sync": (
             {

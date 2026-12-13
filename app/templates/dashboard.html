@@ -712,6 +712,27 @@
           </div>
         </div>
 
+
+        <div class="card pad0 section">
+          <div class="card-head">
+            <div>
+              <h3>Profile views — roz</h3>
+              <p>Kitne logon ne aapki profile kholi.
+                {% if d.profile.sum_7d is not none %}7 din me {{ d.profile.sum_7d | num }}{% endif %}</p>
+            </div>
+            {% if d.profile.best %}
+            <span class="pill">best {{ d.profile.best.value | num }} · {{ d.profile.best.date }}</span>
+            {% endif %}
+          </div>
+          <div class="card-body">
+            <div class="chart" id="profile-chart" role="img" aria-label="Roz ke profile views ka chart"></div>
+            <p style="margin:10px 0 0;font-size:11.5px;color:var(--muted);line-height:1.5">
+              Har bar us din kitne logon ne profile khole. Ye account-level metric hai —
+              kuch accounts par Meta ise deta hi nahi, tab yahan khaali dikhega.
+            </p>
+          </div>
+        </div>
+
         <div class="grid-2">
           <div class="card pad0">
             <div class="card-head"><div><h3>Date wise followers</h3><p>Jis din ka snapshot hai, us din ka total</p></div></div>
@@ -924,6 +945,7 @@
   var scatter = {{ d.charts.scatter | tojson }};
   var daily = {{ d.charts.daily | tojson }};
   var followerSeries = {{ d.followers.series | tojson }};
+  var profileSeries = {{ d.profile.series | tojson }};
   var MED_SKIP = {{ d.stats.median_skip if d.stats.median_skip is not none else 'null' }};
   var MED_WATCH = {{ d.stats.median_watch if d.stats.median_watch is not none else 'null' }};
   var NS = "http://www.w3.org/2000/svg";
@@ -1126,6 +1148,42 @@
     host.appendChild(svg);
   }
 
+  function drawDailyBars(host, rows, colour){
+    if (!host) return;
+    host.textContent = "";
+    var pts = rows || [];
+    if (!pts.length){ host.textContent = "Abhi data nahi — sync ke baad aayega."; return; }
+    var W = 900, H = 200, P = {t:14, r:8, b:26, l:40};
+    var max = Math.max.apply(null, pts.map(function(p){ return p.value || 0; }).concat([1])) * 1.1;
+    var svg = el("svg", {viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none"});
+    var iw = W - P.l - P.r, ih = H - P.t - P.b, bw = iw / pts.length;
+
+    for (var i = 0; i <= 3; i++){
+      var y = P.t + ih - ih * i / 3;
+      svg.appendChild(el("line", {x1: P.l, x2: W - P.r, y1: y, y2: y,
+        stroke: i ? C.line2 : C.line, "stroke-width": 1}));
+      svg.appendChild(el("text", {x: P.l - 7, y: y + 3.5, "text-anchor": "end",
+        "font-size": 9, fill: C.faint}, fmt(max * i / 3)));
+    }
+
+    pts.forEach(function(p, i){
+      var x = P.l + i * bw + bw * 0.2, w = Math.max(2, bw * 0.6);
+      var hgt = Math.max(1, ih * (p.value || 0) / max);
+      var r = el("rect", {x: x, y: P.t + ih - hgt, width: w, height: hgt, rx: 2,
+        fill: colour, opacity: .8});
+      r.appendChild(el("title", {}, p.date + " · " + (p.value || 0).toLocaleString("en-IN") + " profile views"));
+      svg.appendChild(r);
+    });
+
+    var every = Math.ceil(pts.length / 7);
+    pts.forEach(function(p, i){
+      if (i % every !== 0) return;
+      svg.appendChild(el("text", {x: P.l + i * bw + bw * 0.5, y: H - 8, "text-anchor": "middle",
+        "font-size": 9, fill: C.faint}, p.date.slice(5)));
+    });
+    host.appendChild(svg);
+  }
+
   function drawFollowers(host, rows){
     if (!host) return;
     host.textContent = "";
@@ -1161,6 +1219,7 @@
     drawBars(document.getElementById("bars"), bars, "views");
     drawScatter(document.getElementById("scatter"), scatter);
     drawFollowers(document.getElementById("followers-chart"), followerSeries);
+    drawDailyBars(document.getElementById("profile-chart"), profileSeries, C.accent);
   }
 
   var sv = document.getElementById("seg-views"), sr = document.getElementById("seg-reach");
