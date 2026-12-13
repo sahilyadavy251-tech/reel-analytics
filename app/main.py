@@ -230,6 +230,24 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001
         log.exception("Could not reset sync state at startup")
 
+    # Jo sync log "running" par atka hai (process beech me mar gaya) use band karo,
+    # warna dashboard hamesha "running" dikhata rehta hai.
+    try:
+        with SessionLocal() as session:
+            stuck = session.execute(
+                select(SyncLog).where(SyncLog.status == "running")
+            ).scalars().all()
+            for row in stuck:
+                row.status = "error"
+                row.message = "Sync beech me ruk gaya (process restart) — dobara chalayein"
+                row.finished_at = row.finished_at or utcnow()
+                session.merge(row)
+            if stuck:
+                session.commit()
+                log.info("Closed %s interrupted sync log(s)", len(stuck))
+    except Exception:  # noqa: BLE001
+        log.exception("Could not close interrupted sync logs")
+
     scheduler = None
     if settings.enable_scheduler:
         try:
