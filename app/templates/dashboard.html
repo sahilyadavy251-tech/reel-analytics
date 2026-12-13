@@ -113,6 +113,9 @@
   {% if error %}
     <div class="banner bad">Connect nahi hua: {{ error }}</div>
   {% endif %}
+  {% if syncing %}
+    <div class="banner good">Sync background me chal raha hai — 1-2 minute baad page refresh karein.</div>
+  {% endif %}
 
   {% if not conn.connected %}
   <section class="card connect">

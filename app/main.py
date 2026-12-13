@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import secrets
+import threading
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -101,6 +102,35 @@ def _sync_token_ok(request: Request) -> bool:
     return bool(supplied) and secrets.compare_digest(supplied, settings.sync_secret)
 
 
+# --------------------------------------------------------------- sync runner
+# Sync me har reel ka API call hota hai, isliye ise background me chalate hain:
+# button turant response deta hai, data 1-2 minute me banta hai.
+_sync_state: dict = {"running": False, "started_at": None, "last": None}
+_sync_guard = threading.Lock()
+
+
+def _sync_worker() -> None:
+    try:
+        with SessionLocal() as session:
+            result = seed_mock(session) if settings.mock else run_sync(session)
+        _sync_state["last"] = result
+    except Exception as exc:  # noqa: BLE001 - worker thread must never die silently
+        _sync_state["last"] = {"ok": False, "errors": [f"{type(exc).__name__}: {exc}"]}
+    finally:
+        _sync_state["running"] = False
+
+
+def start_sync() -> bool:
+    """Returns False if a sync is already running."""
+    with _sync_guard:
+        if _sync_state["running"]:
+            return False
+        _sync_state["running"] = True
+        _sync_state["started_at"] = datetime.utcnow().isoformat(timespec="seconds")
+    threading.Thread(target=_sync_worker, daemon=True).start()
+    return True
+
+
 # ------------------------------------------------------------------ lifespan
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -159,7 +189,7 @@ async def basic_auth(request: Request, call_next):
 
 # ------------------------------------------------------------------- routes
 @app.get("/", response_class=HTMLResponse)
-async def dashboard(request: Request, connected: int = 0, error: str | None = None):
+async def dashboard(request: Request, connected: int = 0, syncing: int = 0, error: str | None = None):
     with SessionLocal() as session:
         if settings.mock and session.execute(select(Media.id).limit(1)).first() is None:
             seed_mock(session)
@@ -173,6 +203,7 @@ async def dashboard(request: Request, connected: int = 0, error: str | None = No
             "d": data,
             "conn": conn,
             "connected_flag": bool(connected),
+            "syncing": bool(syncing) or _sync_state["running"],
             "error": error,
             "redirect_uri": _redirect_uri(request),
         },
@@ -249,19 +280,31 @@ async def disconnect():
 
 @app.post("/sync")
 async def sync_post(request: Request):
-    with SessionLocal() as session:
-        result = seed_mock(session) if settings.mock else run_sync(session)
+    started = start_sync()
     if "application/json" in (request.headers.get("accept") or ""):
-        return JSONResponse(result)
-    return RedirectResponse("/", status_code=303)
+        return JSONResponse({"started": started, "running": True})
+    return RedirectResponse("/?syncing=1", status_code=303)
 
 
 @app.get("/sync")
 async def sync_get(request: Request):
-    """For cron / GitHub Actions: GET /sync?token=<SYNC_SECRET>"""
+    """Cron / GitHub Actions ke liye: GET /sync?token=<SYNC_SECRET>"""
+    started = start_sync()
+    return JSONResponse(
+        {
+            "started": started,
+            "running": True,
+            "note": "Sync background me chal raha hai. 1-2 minute baad /api/dashboard dekhein.",
+        }
+    )
+
+
+@app.get("/api/status")
+async def api_status():
     with SessionLocal() as session:
-        result = seed_mock(session) if settings.mock else run_sync(session)
-    return JSONResponse(result)
+        conn = connection_state(session)
+    return {"running": _sync_state["running"], "started_at": _sync_state["started_at"],
+            "last_result": _sync_state["last"], "connected": conn["connected"]}
 
 
 @app.get("/health")

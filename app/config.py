@@ -36,7 +36,7 @@ class Settings:
     fb_config_id: str = _s("FB_CONFIG_ID")
     oauth_scopes: str = _s("OAUTH_SCOPES")
     public_base_url: str = _s("PUBLIC_BASE_URL")
-    max_media: int = _i("MAX_MEDIA", 200)
+    max_media: int = _i("MAX_MEDIA", 60)
 
     # --- App ---
     database_url: str = _s("DATABASE_URL", "sqlite:///./data/analytics.db")
