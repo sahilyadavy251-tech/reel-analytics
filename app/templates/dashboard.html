@@ -275,12 +275,13 @@
   html.app-mode .card{border-radius:12px}
   html.app-mode .tabbar{
     display:grid;position:static;flex:0 0 auto;
-    grid-template-columns:repeat(5,minmax(0,1fr));
+    grid-template-columns:repeat(6,minmax(0,1fr));
     border-top:1px solid var(--line);
     background:var(--panel);
     padding:6px 4px calc(6px + env(safe-area-inset-bottom));
   }
-  html.app-mode .tabbar a{padding:7px 2px;gap:4px;font-size:10.5px}
+  html.app-mode .tabbar a{padding:7px 1px;gap:3px;font-size:9.5px;letter-spacing:-.01em}
+  html.app-mode .tabbar a .ico{width:17px;height:17px}
   html.app-mode .tabbar .ico{width:19px;height:19px}
 
   /* ---------- mobile ---------- */
@@ -291,7 +292,7 @@
     .topbar{padding:10px 14px}
     .content{padding:16px 14px 96px}
     .tabbar{
-      display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:40;
+      display:grid;grid-template-columns:repeat(6,1fr);position:fixed;left:0;right:0;bottom:0;z-index:40;
       background:color-mix(in srgb,var(--panel) 92%,transparent);
       backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
       border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom));
@@ -340,7 +341,15 @@
         Reels <span class="count">{{ d.kpi.reels_tracked }}</span>
       </a>
       {% if engage %}
-      <a href="#followers" data-view="followers">
+      <a href="#compare" data-view="compare">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10m6 10V4m6 16v-7m4 7V8"/></svg>
+        Top vs Bottom
+      </a>
+      <a href="#compare" data-view="compare">
+    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10m6 10V4m6 16v-7m4 7V8"/></svg>
+    Compare
+  </a>
+  <a href="#followers" data-view="followers">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1"/><circle cx="9" cy="7" r="3.2"/><path d="M22 19v-1a4 4 0 0 0-3-3.8M16.5 4.2a3.2 3.2 0 0 1 0 5.6"/></svg>
         Followers {% if d.followers.gain_7d is not none %}<span class="count">{{ d.followers.gain_7d }}</span>{% endif %}
       </a>
@@ -669,6 +678,119 @@
       </section>
 
 
+
+      <!-- ================= COMPARE ================= -->
+      <section class="view" id="view-compare" role="tabpanel" aria-labelledby="t-compare">
+        {% if not d.compare.enough_data %}
+        <div class="notice"><span class="mark2"></span>
+          <span>Comparison ke liye kam se kam 4 reels chahiye. Abhi {{ d.compare.total_compared }} hain.</span></div>
+        {% endif %}
+
+        <div class="grid-2">
+          <div class="card pad0">
+            <div class="card-head">
+              <div><h3 style="color:var(--good)">▲ Top 3 — sabse zyada chale</h3><p>Views ke hisaab se</p></div>
+            </div>
+            <div class="card-body" style="padding:10px 16px 14px">
+              {% for r in d.compare.top %}
+              <div style="display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line-2)">
+                <div style="width:20px;font-weight:650;font-size:11px;color:var(--faint)">{{ loop.index }}</div>
+                <div style="min-width:0;flex:1">
+                  <div class="cap">{% if r.permalink %}<a href="{{ r.permalink }}" target="_blank" rel="noopener">{{ r.caption }}</a>{% else %}{{ r.caption }}{% endif %}</div>
+                  <div class="meta"><span>{{ r.posted_label }}</span>
+                    <span class="pill outlier">{{ r.vs_median | signed }} vs median</span></div>
+                </div>
+                <div style="text-align:right;font-weight:650">{{ r.views | num }}</div>
+              </div>
+              {% endfor %}
+              {% if not d.compare.top %}<div class="empty"><strong>Data nahi</strong>Sync ke baad aayega.</div>{% endif %}
+            </div>
+          </div>
+
+          <div class="card pad0">
+            <div class="card-head">
+              <div><h3 style="color:var(--bad)">▼ Bottom 3 — sabse kam chale</h3><p>Views ke hisaab se</p></div>
+            </div>
+            <div class="card-body" style="padding:10px 16px 14px">
+              {% for r in d.compare.bottom %}
+              <div style="display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line-2)">
+                <div style="width:20px;font-weight:650;font-size:11px;color:var(--faint)">{{ loop.index }}</div>
+                <div style="min-width:0;flex:1">
+                  <div class="cap">{% if r.permalink %}<a href="{{ r.permalink }}" target="_blank" rel="noopener">{{ r.caption }}</a>{% else %}{{ r.caption }}{% endif %}</div>
+                  <div class="meta"><span>{{ r.posted_label }}</span>
+                    <span class="pill weak">{{ r.vs_median | signed }} vs median</span></div>
+                </div>
+                <div style="text-align:right;font-weight:650">{{ r.views | num }}</div>
+              </div>
+              {% endfor %}
+              {% if not d.compare.bottom %}<div class="empty"><strong>Data nahi</strong>4 se zyada reels chahiye.</div>{% endif %}
+            </div>
+          </div>
+        </div>
+
+        <div class="card pad0 section" style="margin-top:16px">
+          <div class="card-head">
+            <div><h3>Metric by metric</h3><p>Top 3 ka average vs bottom 3 ka average — har metric apne scale par</p></div>
+          </div>
+          <div class="card-body">
+            <div class="chart" id="compare-chart" role="img" aria-label="Top aur bottom reels ka metric comparison"></div>
+            <div class="legend">
+              <span><i style="background:var(--good)"></i>Top 3 average</span>
+              <span><i style="background:var(--bad)"></i>Bottom 3 average</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card pad0 section">
+          <div class="card-head"><div><h3>Number se number</h3><p>Difference = top minus bottom</p></div></div>
+          <div class="tablewrap">
+            <table>
+              <thead><tr>
+                <th scope="col" style="text-align:left">Metric</th>
+                <th scope="col">Top 3</th>
+                <th scope="col">Bottom 3</th>
+                <th scope="col">Difference</th>
+              </tr></thead>
+              <tbody>
+                {% for row in [
+                  ('Views', d.compare.avg.top.views, d.compare.avg.bottom.views, 'num'),
+                  ('Reach', d.compare.avg.top.reach, d.compare.avg.bottom.reach, 'num'),
+                  ('Likes', d.compare.avg.top.likes, d.compare.avg.bottom.likes, 'num'),
+                  ('Comments', d.compare.avg.top.comments, d.compare.avg.bottom.comments, 'num'),
+                  ('Shares', d.compare.avg.top.shares, d.compare.avg.bottom.shares, 'num'),
+                  ('Saves', d.compare.avg.top.saves, d.compare.avg.bottom.saves, 'num'),
+                  ('Engagement %', d.compare.avg.top.eng_rate, d.compare.avg.bottom.eng_rate, 'pct'),
+                  ('Avg watch', d.compare.avg.top.watch_s, d.compare.avg.bottom.watch_s, 'watch'),
+                  ('Skip rate %', d.compare.avg.top.skip_rate, d.compare.avg.bottom.skip_rate, 'pct')
+                ] %}
+                <tr>
+                  <td style="text-align:left">{{ row[0] }}</td>
+                  <td>{{ (row[1] | num) if row[3] != 'pct' else (row[1] | pct) }}</td>
+                  <td>{{ (row[2] | num) if row[3] != 'pct' else (row[2] | pct) }}</td>
+                  <td class="{{ 'up' if (row[1] or 0) >= (row[2] or 0) else 'down' }}">
+                    {% if row[1] is not none and row[2] is not none %}
+                      {{ '+' if (row[1] - row[2]) >= 0 }}{{ '%.1f' | format(row[1] - row[2]) }}
+                    {% else %}—{% endif %}
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card pad0">
+          <div class="card-head"><div><h3>Followers ka hisaab</h3><p>Strong reel se kitne follower aaye?</p></div></div>
+          <div class="card-body" style="font-size:12.5px;color:var(--muted);line-height:1.6">
+            <p style="margin:0 0 8px"><b style="color:var(--ink)">Ye API se nahi milta.</b>
+              Instagram kisi bhi post ke saath "is reel se kitne follower aaye" nahi deta — na strong reel ke liye, na weak ke liye.
+              Isliye yahan wo number nahi hai.</p>
+            <p style="margin:0">Jo <b style="color:var(--ink)">milta hai</b> wo upar table me hai: views, reach, likes, comments,
+              shares, saves, watch time, skip rate. Followers ka daily total alag "Followers" tab me hai.</p>
+          </div>
+        </div>
+      </section>
+
       <!-- ================= FOLLOWERS ================= -->
       <section class="view" id="view-followers" role="tabpanel" aria-labelledby="t-followers">
 
@@ -946,6 +1068,7 @@
   var daily = {{ d.charts.daily | tojson }};
   var followerSeries = {{ d.followers.series | tojson }};
   var profileSeries = {{ d.profile.series | tojson }};
+  var compareData = {{ d.compare.avg | tojson }};
   var MED_SKIP = {{ d.stats.median_skip if d.stats.median_skip is not none else 'null' }};
   var MED_WATCH = {{ d.stats.median_watch if d.stats.median_watch is not none else 'null' }};
   var NS = "http://www.w3.org/2000/svg";
@@ -958,7 +1081,8 @@
     muted: tok("--muted","#69747f"), good: tok("--good","#0f766e"),
     panel: tok("--panel","#fff")
   };
-  var TITLES = {overview:"Overview", reels:"Reels", followers:"Followers", comments:"Comments", automations:"Automations"};
+  var TITLES = {overview:"Overview", reels:"Reels", compare:"Top vs Bottom", followers:"Followers",
+                comments:"Comments", automations:"Automations"};
 
   function el(tag, attrs, text){
     var n = document.createElementNS(NS, tag);
@@ -1148,6 +1272,42 @@
     host.appendChild(svg);
   }
 
+  function drawCompare(host, data){
+    if (!host) return;
+    host.textContent = "";
+    var specs = [
+      {k:"views", label:"Views"}, {k:"likes", label:"Likes"}, {k:"comments", label:"Comments"},
+      {k:"shares", label:"Shares"}, {k:"saves", label:"Saves"}, {k:"reach", label:"Reach"}
+    ].filter(function(sp){ return data && data.top && data.top[sp.k] != null; });
+    if (!specs.length){ host.textContent = "Comparison ke liye data nahi."; return; }
+
+    var W = 900, H = 240, P = {t:14, r:10, b:30, l:44};
+    var svg = el("svg", {viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none"});
+    var iw = W - P.l - P.r, ih = H - P.t - P.b, gw = iw / specs.length;
+
+    specs.forEach(function(sp, i){
+      var top = data.top[sp.k] || 0, bottom = (data.bottom && data.bottom[sp.k]) || 0;
+      var max = Math.max(top, bottom, 1);
+      var bw = Math.min(30, gw * 0.28);
+      var baseX = P.l + i * gw + gw / 2;
+
+      [[top, C.good, -bw - 2], [bottom, "#b42318", 2]].forEach(function(cfg){
+        var v = cfg[0], colour = cfg[1], off = cfg[2];
+        var hgt = Math.max(1, ih * v / max);
+        var r = el("rect", {x: baseX + off, y: P.t + ih - hgt, width: bw, height: hgt, rx: 2,
+          fill: colour, opacity: .85});
+        r.appendChild(el("title", {}, sp.label + " · " + Math.round(v).toLocaleString("en-IN")));
+        svg.appendChild(r);
+      });
+
+      svg.appendChild(el("text", {x: baseX, y: H - 10, "text-anchor": "middle",
+        "font-size": 9.5, fill: C.muted}, sp.label));
+    });
+
+    svg.appendChild(el("line", {x1: P.l, x2: W - P.r, y1: P.t + ih, y2: P.t + ih, stroke: C.line}));
+    host.appendChild(svg);
+  }
+
   function drawDailyBars(host, rows, colour){
     if (!host) return;
     host.textContent = "";
@@ -1223,6 +1383,7 @@
     drawScatter(document.getElementById("scatter"), scatter);
     drawFollowers(document.getElementById("followers-chart"), followerSeries);
     drawDailyBars(document.getElementById("profile-chart"), profileSeries, C.accent);
+    drawCompare(document.getElementById("compare-chart"), compareData);
   }
 
   var sv = document.getElementById("seg-views"), sr = document.getElementById("seg-reach");

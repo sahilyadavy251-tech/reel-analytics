@@ -303,6 +303,57 @@ def _observations(
     return out
 
 
+
+def _reel_summary(row: dict[str, Any]) -> dict[str, Any]:
+    """Ek reel ka compact card - comparison view ke liye."""
+    return {
+        "id": row["id"],
+        "caption": row["short_caption"],
+        "permalink": row["permalink"],
+        "thumbnail": row["thumbnail"],
+        "posted_label": row["posted_label"],
+        "verdict": row["verdict"],
+        "views": row["views"],
+        "reach": row["reach"],
+        "likes": row["likes"],
+        "comments": row["comments"],
+        "shares": row["shares"],
+        "saves": row["saves"],
+        "eng_rate": row["eng_rate"],
+        "watch_s": row["watch_s"],
+        "skip_rate": row["skip_rate"],
+        "vs_median": row["vs_median"],
+        "percentile": row["percentile"],
+    }
+
+
+def _avg(rows: list[dict[str, Any]], key: str) -> float | None:
+    vals = [r[key] for r in rows if r.get(key) is not None]
+    return round(sum(vals) / len(vals), 1) if vals else None
+
+
+def build_compare(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Din ke 3 sabse strong vs 3 sabse kamzor reels, metric by metric."""
+    with_data = [r for r in rows if r.get("views") is not None]
+    ordered = sorted(with_data, key=lambda r: r["views"] or 0, reverse=True)
+    top = ordered[:3]
+    bottom = ordered[-3:][::-1] if len(ordered) > 3 else []
+    if len(ordered) <= 3:
+        bottom = []
+
+    keys = ("views", "reach", "likes", "comments", "shares", "saves",
+            "eng_rate", "watch_s", "skip_rate")
+    return {
+        "top": [_reel_summary(r) for r in top],
+        "bottom": [_reel_summary(r) for r in bottom],
+        "avg": {
+            "top": {k: _avg(top, k) for k in keys},
+            "bottom": {k: _avg(bottom, k) for k in keys},
+        },
+        "enough_data": len(ordered) >= 4,
+        "total_compared": len(ordered),
+    }
+
 def build_dashboard(session: Session, limit: int = 60, account_id: str | None = None) -> dict[str, Any]:
     if account_id:
         account = session.get(Account, account_id)
@@ -430,6 +481,7 @@ def build_dashboard(session: Session, limit: int = 60, account_id: str | None = 
         "reels": rows,
         "charts": {"bars": bars, "scatter": scatter, "daily": daily},
         "followers": followers_block,
+        "compare": build_compare(rows),
         "profile": profile_block,
         "observations": _observations(rows, stats, trend, followers),
         "last_sync": (
