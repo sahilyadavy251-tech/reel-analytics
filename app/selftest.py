@@ -12,6 +12,8 @@ os.environ.setdefault("DATABASE_URL", "sqlite:///./data/selftest.db")
 os.environ.setdefault("IG_APP_ID", "1234567890")
 os.environ.setdefault("IG_APP_SECRET", "dummy-secret")
 os.environ.setdefault("IG_LOGIN_MODE", "instagram")
+# local smoke test only: no password prompt
+os.environ.setdefault("DASHBOARD_AUTH_DISABLED", "1")
 
 from fastapi.testclient import TestClient  # noqa: E402
 

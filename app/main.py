@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import secrets
 import threading
 from contextlib import asynccontextmanager
@@ -11,19 +12,33 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 from . import oauth
 from .analytics import build_dashboard
 from .config import settings
-from .db import SessionLocal, init_db
+from .db import SessionLocal, healthcheck, init_db
 from .ig_client import IGError
+from .logging_setup import get_logger, setup_logging
 from .mock import seed_mock
 from .models import Account, AppState, IGAccount, Media, SyncLog, TokenStore
-from .sync import active_account_id, run_sync
+from .sync import active_account_id, run_sync, set_active_account
+from . import __version__
+from .timeutil import utcnow
 
 BASE_DIR = Path(__file__).parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
+
+log = get_logger(__name__)
+
+# Paths that must work without a password: the Render healthcheck and the
+# GitHub Actions keep-alive ping both hit /health.
+PUBLIC_PATHS = {"/health", "/favicon.ico"}
+
+# A sync that has been "running" for longer than this is treated as dead
+# (process killed, redeploy) instead of blocking every future sync.
+STALE_SYNC_SECONDS = 15 * 60
+SYNC_STATE_KEY = "sync_state"
 
 
 # --------------------------------------------------------------- formatting
@@ -69,14 +84,16 @@ templates.env.filters["signed"] = _signed
 
 # ------------------------------------------------------------------ helpers
 def _scheduled_sync() -> None:
-    with SessionLocal() as session:
-        try:
+    """Runs inside the in-process scheduler; a failure must never kill it."""
+    try:
+        with SessionLocal() as session:
             if settings.mock:
-                seed_mock(session)
+                seed_mock(session, reset=False)
             else:
-                run_sync(session)
-        except Exception:  # noqa: BLE001 - a failed cron run must not kill the scheduler
-            pass
+                result = run_sync(session, wait_for_lock=True)
+                log.info("Scheduled sync: ok=%s reels=%s", result["ok"], result["reels"])
+    except Exception:  # noqa: BLE001 - scheduler thread must survive
+        log.exception("Scheduled sync failed")
 
 
 def connection_state(session) -> dict:
@@ -101,6 +118,9 @@ def connection_state(session) -> dict:
 
 
 def _sync_token_ok(request: Request) -> bool:
+    """Cron auth. Refuses to run on the default placeholder secret."""
+    if not settings.sync_secret or settings.sync_secret == "change-me-please":
+        return False
     supplied = request.headers.get("x-sync-token") or request.query_params.get("token") or ""
     return bool(supplied) and secrets.compare_digest(supplied, settings.sync_secret)
 
@@ -108,36 +128,89 @@ def _sync_token_ok(request: Request) -> bool:
 # --------------------------------------------------------------- sync runner
 # Sync me har reel ka API call hota hai, isliye ise background me chalate hain:
 # button turant response deta hai, data 1-2 minute me banta hai.
-_sync_state: dict = {"running": False, "started_at": None, "last": None}
+# State is kept in the database, not in memory, so a redeploy or a second
+# process does not lose track of a running sync.
 _sync_guard = threading.Lock()
 
 
-def _sync_worker() -> None:
+def _read_sync_state() -> dict:
     try:
         with SessionLocal() as session:
-            result = seed_mock(session) if settings.mock else run_sync(session)
-        _sync_state["last"] = result
+            row = session.get(AppState, SYNC_STATE_KEY)
+            if row and row.value:
+                return json.loads(row.value)
+    except Exception:  # noqa: BLE001 - a broken state row must not break the page
+        log.exception("Could not read sync state")
+    return {"running": False, "started_at": None, "last": None}
+
+
+def _write_sync_state(state: dict) -> None:
+    try:
+        with SessionLocal() as session:
+            row = session.get(AppState, SYNC_STATE_KEY) or AppState(key=SYNC_STATE_KEY)
+            row.value = json.dumps(state, ensure_ascii=False, default=str)
+            session.merge(row)
+            session.commit()
+    except Exception:  # noqa: BLE001
+        log.exception("Could not persist sync state")
+
+
+def sync_running() -> bool:
+    state = _read_sync_state()
+    if not state.get("running"):
+        return False
+    started = state.get("started_at")
+    if not started:
+        return True
+    try:
+        age = (utcnow() - datetime.fromisoformat(started)).total_seconds()
+    except ValueError:
+        return True
+    if age > STALE_SYNC_SECONDS:
+        log.warning("Clearing stale sync flag (started %s)", started)
+        state["running"] = False
+        _write_sync_state(state)
+        return False
+    return True
+
+
+def _sync_worker() -> None:
+    result: dict
+    try:
+        with SessionLocal() as session:
+            result = seed_mock(session, reset=False) if settings.mock else run_sync(session)
     except Exception as exc:  # noqa: BLE001 - worker thread must never die silently
-        _sync_state["last"] = {"ok": False, "errors": [f"{type(exc).__name__}: {exc}"]}
+        log.exception("Background sync crashed")
+        result = {"ok": False, "errors": [f"{type(exc).__name__}: {exc}"]}
     finally:
-        _sync_state["running"] = False
+        state = _read_sync_state()
+        state["running"] = False
+        state["last"] = result
+        _write_sync_state(state)
 
 
 def start_sync() -> bool:
     """Returns False if a sync is already running."""
     with _sync_guard:
-        if _sync_state["running"]:
+        if sync_running():
             return False
-        _sync_state["running"] = True
-        _sync_state["started_at"] = datetime.utcnow().isoformat(timespec="seconds")
-    threading.Thread(target=_sync_worker, daemon=True).start()
+        _write_sync_state(
+            {"running": True, "started_at": utcnow().isoformat(timespec="seconds"),
+             "last": _read_sync_state().get("last")}
+        )
+    threading.Thread(target=_sync_worker, daemon=True, name="sync-worker").start()
     return True
 
 
 # ------------------------------------------------------------------ lifespan
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    setup_logging()
+    for warning in settings.warnings():
+        log.warning("CONFIG: %s", warning)
     init_db()
+    log.info("Database ready (%s)", "sqlite" if settings.uses_sqlite else "postgres")
+
     scheduler = None
     if settings.enable_scheduler:
         try:
@@ -151,43 +224,95 @@ async def lifespan(app: FastAPI):
                 minute=15,
                 id="daily-sync",
                 replace_existing=True,
+                coalesce=True,
+                max_instances=1,
             )
             scheduler.start()
+            log.info("Scheduler on: daily sync at %02d:15 %s", settings.sync_hour, settings.sync_tz)
         except Exception:  # noqa: BLE001
             scheduler = None
+            log.exception("Scheduler could not start")
+
     yield
+
     if scheduler:
         scheduler.shutdown(wait=False)
 
 
-app = FastAPI(title="Reel Analytics", lifespan=lifespan)
+app = FastAPI(title="Reel Analytics", lifespan=lifespan, docs_url=None, redoc_url=None)
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "geolocation=(), microphone=(), camera=()",
+    "Content-Security-Policy": (
+        "default-src 'self'; img-src 'self' https: data:; "
+        "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
+        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    ),
+}
+
+
+def _password_ok(request: Request) -> bool:
+    header = request.headers.get("authorization", "")
+    if not header.startswith("Basic "):
+        return False
+    try:
+        decoded = base64.b64decode(header[6:]).decode()
+        _, _, password = decoded.partition(":")
+    except Exception:  # noqa: BLE001 - malformed header means "not authenticated"
+        return False
+    return secrets.compare_digest(password, settings.dashboard_password)
+
+
+def _same_origin(request: Request) -> bool:
+    """Cheap CSRF guard for the form POSTs.
+
+    A browser always sends Origin (or at least Referer) on a cross-site form
+    post, so a mismatch means the request came from somewhere else. Requests
+    with neither header are non-browser callers (curl, GitHub Actions).
+    """
+    origin = request.headers.get("origin") or request.headers.get("referer")
+    if not origin:
+        return True
+    host = request.headers.get("host", "")
+    return origin.split("://")[-1].split("/")[0] == host
 
 
 @app.middleware("http")
-async def basic_auth(request: Request, call_next):
+async def guard(request: Request, call_next):
     path = request.url.path
-    if path in ("/health", "/favicon.ico"):
-        return await call_next(request)
-    if path == "/sync" and _sync_token_ok(request):
-        return await call_next(request)
-    if not settings.dashboard_password:
-        return await call_next(request)
 
-    header = request.headers.get("authorization", "")
-    if header.startswith("Basic "):
-        try:
-            decoded = base64.b64decode(header[6:]).decode()
-            _, _, password = decoded.partition(":")
-        except Exception:  # noqa: BLE001
-            password = ""
-        if secrets.compare_digest(password, settings.dashboard_password):
-            return await call_next(request)
+    if path not in PUBLIC_PATHS:
+        if path == "/sync" and _sync_token_ok(request):
+            pass
+        elif request.method not in {"GET", "HEAD", "OPTIONS"} and not _same_origin(request):
+            log.warning("Blocked cross-site %s %s from %s", request.method, path,
+                        request.headers.get("origin"))
+            return JSONResponse({"error": "cross-site request blocked"}, status_code=403)
+        elif settings.dashboard_password:
+            if not _password_ok(request):
+                return Response(
+                    "Login required",
+                    status_code=401,
+                    headers={"WWW-Authenticate": 'Basic realm="reel-analytics"'},
+                )
+        elif settings.auth_disabled:
+            pass
+        else:
+            # Fail closed: an open dashboard exposes a private account's data.
+            return Response(
+                "DASHBOARD_PASSWORD is not set. Add it in the Render environment "
+                "(or set DASHBOARD_AUTH_DISABLED=1 for local development only).",
+                status_code=503,
+                media_type="text/plain",
+            )
 
-    return Response(
-        "Login required",
-        status_code=401,
-        headers={"WWW-Authenticate": 'Basic realm="reel-analytics"'},
-    )
+    response = await call_next(request)
+    for key, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(key, value)
+    return response
 
 
 # ------------------------------------------------------------------- routes
@@ -209,8 +334,8 @@ async def dashboard(request: Request, connected: int = 0, syncing: int = 0, erro
             "d": data,
             "conn": conn,
             "connected_flag": bool(connected),
-            "syncing": bool(syncing) or _sync_state["running"],
-            "error": error,
+            "syncing": bool(syncing) or sync_running(),
+            "error": (error or "")[:300] or None,
             "redirect_uri": _redirect_uri(request),
             "accounts": accounts,
             "active_id": active,
@@ -227,20 +352,27 @@ def _redirect_uri(request: Request) -> str:
 @app.get("/connect")
 async def connect(request: Request):
     """The button on the page lands here -> Instagram's permission screen."""
+    state = secrets.token_urlsafe(24)
     try:
-        url = oauth.authorize_url(_redirect_uri(request), state=secrets.token_urlsafe(16))
+        url = oauth.authorize_url(_redirect_uri(request), state=state)
     except IGError as exc:
         return RedirectResponse(f"/?error={str(exc)}", status_code=303)
 
     response = RedirectResponse(url, status_code=302)
-    # state is stored in a short-lived cookie and checked on the way back
-    state = url.split("state=")[-1].split("&")[0]
-    response.set_cookie("ig_oauth_state", state, max_age=600, httponly=True, samesite="lax")
+    response.set_cookie(
+        "ig_oauth_state",
+        state,
+        max_age=600,
+        httponly=True,
+        samesite="lax",
+        secure=settings.cookie_secure,
+    )
     return response
 
 
 @app.get("/callback")
-async def callback(request: Request, code: str | None = None, state: str | None = None, error: str | None = None, error_description: str | None = None):
+async def callback(request: Request, code: str | None = None, state: str | None = None,
+                   error: str | None = None, error_description: str | None = None):
     """Instagram sends the user back here with ?code=..."""
     if error:
         return RedirectResponse(f"/?error={error_description or error}", status_code=303)
@@ -248,12 +380,14 @@ async def callback(request: Request, code: str | None = None, state: str | None 
         return RedirectResponse("/?error=Authorization%20code%20missing", status_code=303)
 
     expected = request.cookies.get("ig_oauth_state")
-    if expected and state and not secrets.compare_digest(expected, state):
+    if not expected or not state or not secrets.compare_digest(expected, state):
+        log.warning("OAuth state mismatch (cookie=%s, query=%s)", bool(expected), bool(state))
         return RedirectResponse("/?error=State%20mismatch%2C%20dobara%20try%20karein", status_code=303)
 
     try:
         tokens = oauth.exchange_code(code, _redirect_uri(request))
     except Exception as exc:  # noqa: BLE001 - show the real reason to the user
+        log.error("OAuth exchange failed: %s", exc)
         return RedirectResponse(f"/?error={str(exc)[:180]}", status_code=303)
 
     with SessionLocal() as session:
@@ -261,17 +395,28 @@ async def callback(request: Request, code: str | None = None, state: str | None 
         row.access_token = tokens["access_token"]
         row.ig_user_id = tokens.get("ig_user_id") or None
         row.expires_at = oauth.expiry_from(tokens.get("expires_in"))
-        row.updated_at = datetime.utcnow()
+        row.updated_at = utcnow()
         session.merge(row)
         session.commit()
 
-        if tokens.get("ig_user_id") and not settings.ig_user_id:
-            settings.ig_user_id = tokens["ig_user_id"]
+        if tokens.get("ig_user_id"):
+            session.merge(
+                Account(id=str(tokens["ig_user_id"]), username=tokens.get("username"),
+                        updated_at=utcnow())
+            )
+            session.commit()
+            if not active_account_id(session):
+                set_active_account(session, str(tokens["ig_user_id"]))
+
+    if tokens.get("ig_user_id") and not settings.ig_user_id:
+        settings.ig_user_id = tokens["ig_user_id"]
 
     # pehla sync background me chalta hai, warna callback page hang ho jata hai
     start_sync()
 
-    return RedirectResponse("/?connected=1", status_code=303)
+    response = RedirectResponse("/?connected=1", status_code=303)
+    response.delete_cookie("ig_oauth_state")
+    return response
 
 
 @app.post("/account")
@@ -279,18 +424,17 @@ async def switch_account(request: Request):
     """Dashboard ke dropdown se doosra Instagram account chunna."""
     form = await request.form()
     new_id = (form.get("ig_account_id") or "").strip()
-    if new_id:
-        with SessionLocal() as session:
-            old_id = active_account_id(session)
-            if old_id:
-                session.execute(
-                    update(Media).where(Media.account_id.is_(None)).values(account_id=old_id)
-                )
-            row = session.get(AppState, "active_ig_user_id") or AppState(key="active_ig_user_id")
-            row.value = new_id
-            session.merge(row)
-            session.commit()
-        start_sync()  # naye account ka data turant khींchne lagta hai
+    if not new_id:
+        return RedirectResponse("/", status_code=303)
+
+    with SessionLocal() as session:
+        known = session.get(IGAccount, new_id) or session.get(Account, new_id)
+        if known is None:
+            log.warning("Account switch refused for unknown id %s", new_id)
+            return RedirectResponse("/?error=Ye%20account%20known%20nahi%20hai", status_code=303)
+        set_active_account(session, new_id)
+
+    start_sync()  # naye account ka data turant khinchne lagta hai
     return RedirectResponse("/?syncing=1", status_code=303)
 
 
@@ -301,6 +445,8 @@ async def disconnect():
         if row:
             session.delete(row)
             session.commit()
+        set_active_account(session, None)
+    log.info("Account disconnected by the user")
     return RedirectResponse("/", status_code=303)
 
 
@@ -330,27 +476,28 @@ async def api_status():
     with SessionLocal() as session:
         conn = connection_state(session)
         active = active_account_id(session)
-        log = (
+        log_row = (
             session.execute(select(SyncLog).order_by(SyncLog.id.desc()).limit(1))
             .scalars()
             .first()
         )
         accounts = session.execute(select(IGAccount)).scalars().all()
+    state = _read_sync_state()
     return {
-        "running": _sync_state["running"],
-        "started_at": _sync_state["started_at"],
-        "last_result": _sync_state["last"],
+        "running": sync_running(),
+        "started_at": state.get("started_at"),
+        "last_result": state.get("last"),
         "connected": conn["connected"],
         "active_account": active,
         "known_accounts": [{"id": a.id, "username": a.username} for a in accounts],
         "last_sync_db": (
             {
-                "at": log.finished_at.isoformat() if log.finished_at else None,
-                "status": log.status,
-                "message": log.message,
-                "reels": log.reels_synced,
+                "at": log_row.finished_at.isoformat() if log_row.finished_at else None,
+                "status": log_row.status,
+                "message": log_row.message,
+                "reels": log_row.reels_synced,
             }
-            if log
+            if log_row
             else None
         ),
     }
@@ -358,18 +505,30 @@ async def api_status():
 
 @app.get("/health")
 async def health():
-    with SessionLocal() as session:
-        conn = connection_state(session)
-    return {"ok": True, "connected": conn["connected"], "mode": "mock" if settings.mock else "live"}
+    db_ok = healthcheck()
+    try:
+        with SessionLocal() as session:
+            connected = connection_state(session)["connected"]
+    except Exception:  # noqa: BLE001 - health must answer even with a broken DB
+        connected = False
+    return {
+        "ok": db_ok,
+        "db": "ok" if db_ok else "error",
+        "connected": connected,
+        "mode": "mock" if settings.mock else "live",
+        "version": __version__,
+    }
 
 
 @app.get("/api/dashboard")
 async def api_dashboard():
     with SessionLocal() as session:
-        return JSONResponse(build_dashboard(session))
+        return JSONResponse(build_dashboard(session, account_id=active_account_id(session)))
 
 
 @app.get("/api/reels")
 async def api_reels(limit: int = 60):
+    limit = max(1, min(limit, 500))
     with SessionLocal() as session:
-        return JSONResponse(build_dashboard(session, limit=limit)["reels"])
+        data = build_dashboard(session, limit=limit, account_id=active_account_id(session))
+    return JSONResponse(data["reels"])

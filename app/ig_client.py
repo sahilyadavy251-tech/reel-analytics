@@ -10,9 +10,14 @@ Meta documents, and every call is made with your own access token.
 """
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import httpx
+
+from .logging_setup import get_logger
+
+log = get_logger(__name__)
 
 # Metrics that exist on a REELS media object. Missing ones are simply skipped:
 # the API returns an empty data set (not 0) when a metric is unavailable.
@@ -66,6 +71,7 @@ class IGClient:
         app_id: str | None = None,
         app_secret: str | None = None,
         timeout: float = 30.0,
+        max_retries: int = 2,
     ) -> None:
         if not access_token:
             raise IGError("Access token missing: set IG_ACCESS_TOKEN in .env")
@@ -76,8 +82,15 @@ class IGClient:
         self.app_id = app_id
         self.app_secret = app_secret
         self.timeout = timeout
+        self.max_retries = max(0, int(max_retries))
 
     # ------------------------------------------------------------------ http
+    # Meta throws transient 500s and rate-limit 429s (code 4 / 17 / 32) that
+    # succeed on the next try. Retrying here keeps a whole daily sync from
+    # failing because of one hiccup.
+    RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+    RETRYABLE_CODES = {1, 2, 4, 17, 32, 341}
+
     def _request(self, path_or_url: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         if path_or_url.startswith("http"):
             url = path_or_url
@@ -87,6 +100,27 @@ class IGClient:
         query = dict(params or {})
         query.setdefault("access_token", self.access_token)
 
+        last_error: IGError | None = None
+        for attempt in range(self.max_retries + 1):
+            if attempt:
+                time.sleep(min(2 ** attempt, 8))
+            try:
+                return self._request_once(url, query)
+            except IGError as exc:
+                last_error = exc
+                if not self._retryable(exc):
+                    raise
+                log.warning("Instagram API call failed (attempt %s/%s): %s",
+                            attempt + 1, self.max_retries + 1, exc)
+
+        raise last_error or IGError("Instagram API call failed")
+
+    def _retryable(self, exc: IGError) -> bool:
+        if exc.status in self.RETRYABLE_STATUS:
+            return True
+        return exc.code in self.RETRYABLE_CODES
+
+    def _request_once(self, url: str, query: dict[str, Any]) -> dict[str, Any]:
         try:
             response = httpx.get(url, params=query, timeout=self.timeout)
         except httpx.HTTPError as exc:
@@ -95,7 +129,8 @@ class IGClient:
         try:
             data = response.json()
         except ValueError as exc:
-            raise IGError(f"Non-JSON response (HTTP {response.status_code})", status=response.status_code) from exc
+            raise IGError(f"Non-JSON response (HTTP {response.status_code})",
+                          status=response.status_code) from exc
 
         if isinstance(data, dict) and data.get("error"):
             err = data["error"]

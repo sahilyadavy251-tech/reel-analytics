@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*" --workers 1
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
@@ -13,10 +13,12 @@ services:
         sync: false
       - key: IG_APP_SECRET
         sync: false
+      - key: APP_ENV
+        value: production
       - key: IG_LOGIN_MODE
-        value: instagram
+        value: facebook
       - key: IG_HOST
-        value: graph.instagram.com
+        value: graph.facebook.com
       - key: IG_API_VERSION
         value: v23.0
       - key: DATABASE_URL
@@ -37,3 +39,5 @@ services:
         value: "200"
       - key: MOCK
         value: "0"
+      - key: LOG_LEVEL
+        value: INFO

@@ -6,4 +6,5 @@ jinja2>=3.1
 python-multipart>=0.0.9
 apscheduler>=3.10
 python-dotenv>=1.0
-psycopg[binary]>=3.1   # sirf Postgres (Neon/Supabase) use karne par
+psycopg[binary]>=3.1   # Postgres (Neon/Supabase) ke liye - production me chahiye
+pytest>=8.0            # tests/

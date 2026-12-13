@@ -12,8 +12,9 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-from .models import (Account, AccountDailyMetric, AppState, Media, MediaSnapshot,
-                     SyncLog)
+from .models import (Account, AccountDailyMetric, AppState, IGAccount, Media,
+                     MediaSnapshot, SyncLog)
+from .timeutil import utcnow
 
 CAPTIONS = [
     "3 mistakes jo har naye creator karta hai",
@@ -47,12 +48,13 @@ CAPTIONS = [
 
 def seed_mock(session: Session, reels: int = 26, days: int = 60, reset: bool = True) -> dict:
     if reset:
-        for model in (MediaSnapshot, Media, AccountDailyMetric, Account, SyncLog, AppState):
+        for model in (MediaSnapshot, Media, AccountDailyMetric, Account, IGAccount,
+                      SyncLog, AppState):
             session.execute(delete(model))
         session.commit()
 
     rnd = random.Random(11)
-    now = datetime.utcnow()
+    now = utcnow()
 
     account = Account(
         id="17841400000000000",
@@ -89,6 +91,7 @@ def seed_mock(session: Session, reels: int = 26, days: int = 60, reset: bool = T
         session.merge(
             Media(
                 id=media_id,
+                account_id=account.id,
                 product_type="REELS",
                 media_type="VIDEO",
                 caption=CAPTIONS[i % len(CAPTIONS)],
@@ -126,7 +129,7 @@ def seed_mock(session: Session, reels: int = 26, days: int = 60, reset: bool = T
         views = int(rnd.uniform(1800, 9200) * (1.25 if d < 7 else 1.0))
         session.merge(
             AccountDailyMetric(
-                account_id="17841400000000000",
+                account_id=account.id,
                 date=day,
                 views=views,
                 reach=int(views * rnd.uniform(0.5, 0.8)),
@@ -136,7 +139,9 @@ def seed_mock(session: Session, reels: int = 26, days: int = 60, reset: bool = T
             )
         )
 
-    session.merge(AppState(key="active_ig_user_id", value="17841400000000000"))
+    session.merge(IGAccount(id=account.id, username=account.username,
+                            followers_count=account.followers_count, last_seen_at=now))
+    session.merge(AppState(key="active_ig_user_id", value=account.id))
     session.merge(
         SyncLog(
             started_at=now - timedelta(seconds=40),

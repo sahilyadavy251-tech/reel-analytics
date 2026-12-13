@@ -12,10 +12,15 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .db import SessionLocal
 from .ig_client import IGClient, IGError
+from .logging_setup import get_logger
 from .models import (Account, AccountDailyMetric, AppState, IGAccount, Media,
                      MediaSnapshot, SyncLog, TokenStore)
+from .timeutil import utcnow
+
+log = get_logger(__name__)
 
 SYNC_LOCK = threading.Lock()
+COMMIT_EVERY = 10
 
 
 def _int(value: Any) -> int | None:
@@ -36,6 +41,15 @@ def _float(value: Any) -> float | None:
         return None
 
 
+def _keep(new: Any, old: Any) -> Any:
+    """Use the fresh value when the API actually sent one.
+
+    ``x or old`` is wrong here: 0 views / 0 saves is real data, not a missing
+    value, and it must not be replaced by yesterday's number.
+    """
+    return old if new is None else new
+
+
 def _dt(value: Any) -> datetime | None:
     if not value:
         return None
@@ -53,6 +67,13 @@ def active_account_id(session: Session) -> str | None:
     return settings.ig_user_id or None
 
 
+def set_active_account(session: Session, account_id: str | None) -> None:
+    row = session.get(AppState, "active_ig_user_id") or AppState(key="active_ig_user_id")
+    row.value = account_id
+    session.merge(row)
+    session.commit()
+
+
 def get_client(session: Session) -> IGClient:
     token = settings.ig_access_token
     stored = session.get(TokenStore, 1)
@@ -65,6 +86,8 @@ def get_client(session: Session) -> IGClient:
         version=settings.ig_api_version,
         app_id=settings.ig_app_id or None,
         app_secret=settings.ig_app_secret or None,
+        timeout=settings.ig_timeout,
+        max_retries=settings.ig_max_retries,
     )
 
 
@@ -73,21 +96,25 @@ def maybe_refresh_token(session: Session, client: IGClient) -> str | None:
     stored = session.get(TokenStore, 1)
     if not stored or not stored.expires_at:
         return None
-    if stored.expires_at - datetime.utcnow() > timedelta(days=settings.token_refresh_days):
+    if stored.expires_at - utcnow() > timedelta(days=settings.token_refresh_days):
         return None
+    if stored.expires_at <= utcnow():
+        log.warning("Stored access token has expired; reconnecting is required")
+        return "Access token expired - reconnect the account"
+
     try:
         token, expires_in = client.refresh_token()
     except IGError as exc:
+        log.warning("Token refresh failed: %s", exc)
         return f"Token refresh failed: {exc}"
 
     stored.access_token = token
-    stored.updated_at = datetime.utcnow()
-    stored.expires_at = (
-        datetime.utcnow() + timedelta(seconds=expires_in) if expires_in else None
-    )
+    stored.updated_at = utcnow()
+    stored.expires_at = utcnow() + timedelta(seconds=expires_in) if expires_in else None
     session.merge(stored)
     session.commit()
     client.access_token = token
+    log.info("Access token refreshed, expires %s", stored.expires_at)
     return "Access token refreshed"
 
 
@@ -106,106 +133,138 @@ def _upsert_media(session: Session, item: dict[str, Any], now: datetime,
     media.permalink = item.get("permalink") or media.permalink
     media.thumbnail_url = item.get("thumbnail_url") or media.thumbnail_url
     media.posted_at = _dt(item.get("timestamp")) or media.posted_at
-    media.like_count = _int(item.get("like_count"))
-    media.comments_count = _int(item.get("comments_count"))
+    media.like_count = _keep(_int(item.get("like_count")), media.like_count)
+    media.comments_count = _keep(_int(item.get("comments_count")), media.comments_count)
     media.last_seen_at = now
     return session.merge(media)
+
+
+def _upsert_snapshot(session: Session, media: Media, insights: dict[str, Any],
+                     today: date) -> None:
+    snap = session.execute(
+        select(MediaSnapshot).where(
+            MediaSnapshot.media_id == media.id,
+            MediaSnapshot.snapshot_date == today,
+        )
+    ).scalar_one_or_none()
+    if snap is None:
+        snap = MediaSnapshot(media_id=media.id, snapshot_date=today)
+
+    snap.views = _keep(_int(insights.get("views")), snap.views)
+    snap.reach = _keep(_int(insights.get("reach")), snap.reach)
+    snap.likes = _keep(_int(insights.get("likes")), snap.likes)
+    snap.comments = _keep(_int(insights.get("comments")), snap.comments)
+    snap.shares = _keep(_int(insights.get("shares")), snap.shares)
+    snap.saves = _keep(_int(insights.get("saved")), snap.saves)
+    snap.total_interactions = _keep(_int(insights.get("total_interactions")), snap.total_interactions)
+    snap.avg_watch_time_ms = _keep(_float(insights.get("ig_reels_avg_watch_time")), snap.avg_watch_time_ms)
+    snap.total_watch_time_ms = _keep(
+        _float(insights.get("ig_reels_video_view_total_time")), snap.total_watch_time_ms
+    )
+    snap.skip_rate = _keep(_float(insights.get("reels_skip_rate")), snap.skip_rate)
+    snap.raw_json = json.dumps(insights, ensure_ascii=False)
+    session.merge(snap)
 
 
 def run_sync(
     session: Session | None = None,
     client: IGClient | None = None,
     max_media: int | None = None,
+    wait_for_lock: bool = False,
 ) -> dict[str, Any]:
-    """Pull everything from the API into the local database."""
+    """Pull everything from the API into the local database.
+
+    Returns a summary dict; never raises for API problems (they land in
+    ``errors``) so a scheduler run can log and carry on.
+    """
     owns_session = session is None
     session = session or SessionLocal()
     max_media = max_media or settings.max_media
 
-    log = SyncLog(started_at=datetime.utcnow(), status="running", message="")
-    session.add(log)
+    if not SYNC_LOCK.acquire(blocking=wait_for_lock):
+        if owns_session:
+            session.close()
+        return {"ok": False, "media": 0, "reels": 0, "notes": [],
+                "errors": ["a sync is already running"]}
+
+    log_row = SyncLog(started_at=utcnow(), status="running", message="")
+    session.add(log_row)
     session.commit()
 
     result: dict[str, Any] = {"ok": False, "media": 0, "reels": 0, "notes": [], "errors": []}
+    processed = 0
 
-    with SYNC_LOCK:
-        try:
-            client = client or get_client(session)
+    try:
+        client = client or get_client(session)
 
-            note = maybe_refresh_token(session, client)
-            if note:
-                result["notes"].append(note)
+        note = maybe_refresh_token(session, client)
+        if note:
+            result["notes"].append(note)
 
-            profile = client.me()
-            account_id = str(profile.get("id") or profile.get("user_id") or settings.ig_user_id or "me")
-            account = session.get(Account, account_id) or Account(id=account_id)
-            account.username = profile.get("username") or account.username
-            account.followers_count = _int(profile.get("followers_count")) or account.followers_count
-            account.media_count = _int(profile.get("media_count")) or account.media_count
-            account.updated_at = datetime.utcnow()
-            session.merge(account)
-            session.commit()
+        profile = client.me()
+        account_id = str(profile.get("id") or profile.get("user_id") or settings.ig_user_id or "me")
+        account = session.get(Account, account_id) or Account(id=account_id)
+        account.username = profile.get("username") or account.username
+        account.followers_count = _keep(_int(profile.get("followers_count")), account.followers_count)
+        account.media_count = _keep(_int(profile.get("media_count")), account.media_count)
+        account.updated_at = utcnow()
+        session.merge(account)
+        session.commit()
 
-            items = client.list_media(max_items=max_media)
-            result["media"] = len(items)
-            today = date.today()
-            now = datetime.utcnow()
+        items = client.list_media(max_items=max_media)
+        result["media"] = len(items)
+        today = date.today()
+        now = utcnow()
 
-            # jo purane rows bina account ke hain, unhe isi account ka maan lete hain
-            session.execute(
-                update(Media).where(Media.account_id.is_(None)).values(account_id=account_id)
-            )
-            session.commit()
+        # jo purane rows bina account ke hain, unhe isi account ka maan lete hain
+        session.execute(
+            update(Media).where(Media.account_id.is_(None)).values(account_id=account_id)
+        )
+        session.commit()
 
-            for known in client.list_accounts():
-                session.merge(
-                    IGAccount(
-                        id=str(known["id"]),
-                        username=known.get("username"),
-                        last_seen_at=now,
-                    )
+        for known in client.list_accounts():
+            session.merge(
+                IGAccount(
+                    id=str(known["id"]),
+                    username=known.get("username"),
+                    last_seen_at=now,
                 )
-            session.commit()
+            )
+        session.commit()
 
-            for item in items:
+        for item in items:
+            try:
                 media = _upsert_media(session, item, now, account_id=account_id)
                 session.commit()
 
                 if (media.product_type or "") != "REELS":
                     continue
 
-                try:
-                    insights = client.media_insights(media.id)
-                except IGError as exc:
-                    result["errors"].append(f"reel {media.id}: {exc}")
+                insights = client.media_insights(media.id)
+                if not insights:
+                    result["errors"].append(f"reel {media.id}: no insights returned")
                     continue
 
-                snap = session.execute(
-                    select(MediaSnapshot).where(
-                        MediaSnapshot.media_id == media.id,
-                        MediaSnapshot.snapshot_date == today,
-                    )
-                ).scalar_one_or_none()
-                if snap is None:
-                    snap = MediaSnapshot(media_id=media.id, snapshot_date=today)
-
-                snap.views = _int(insights.get("views")) or snap.views
-                snap.reach = _int(insights.get("reach")) or snap.reach
-                snap.likes = _int(insights.get("likes"))
-                snap.comments = _int(insights.get("comments"))
-                snap.shares = _int(insights.get("shares"))
-                snap.saves = _int(insights.get("saved"))
-                snap.total_interactions = _int(insights.get("total_interactions"))
-                snap.avg_watch_time_ms = _float(insights.get("ig_reels_avg_watch_time"))
-                snap.total_watch_time_ms = _float(insights.get("ig_reels_video_view_total_time"))
-                snap.skip_rate = _float(insights.get("reels_skip_rate"))
-                snap.raw_json = json.dumps(insights, ensure_ascii=False)
-                session.merge(snap)
-                session.commit()
+                _upsert_snapshot(session, media, insights, today)
+                processed += 1
                 result["reels"] += 1
+                if processed % COMMIT_EVERY == 0:
+                    session.commit()
+            except IGError as exc:
+                session.rollback()
+                log.warning("Reel %s skipped: %s", item.get("id"), exc)
+                result["errors"].append(f"reel {item.get('id')}: {exc}")
+                continue
+            except Exception as exc:  # noqa: BLE001 - one bad reel must not kill the sync
+                session.rollback()
+                log.exception("Reel %s failed", item.get("id"))
+                result["errors"].append(f"reel {item.get('id')}: {type(exc).__name__}: {exc}")
+                continue
+        session.commit()
 
-            try:
-                account_ins = client.account_insights()
+        try:
+            account_ins = client.account_insights()
+            if account_ins:
                 row = (
                     session.get(AccountDailyMetric, (account_id, today))
                     or AccountDailyMetric(account_id=account_id, date=today)
@@ -219,32 +278,44 @@ def run_sync(
                     value = _int(account_ins.get(key))
                     if value is not None:
                         setattr(row, attr, value)
-                row.updated_at = datetime.utcnow()
+                row.updated_at = utcnow()
                 session.merge(row)
                 session.commit()
-            except IGError as exc:
-                result["errors"].append(f"account insights: {exc}")
-
-            result["ok"] = True
-            log.status = "ok"
-            log.message = "; ".join(result["notes"] + result["errors"][:5]) or "sync complete"
-
         except IGError as exc:
-            log.status = "error"
-            log.message = f"Instagram API error: {exc}"
-            result["errors"].append(str(exc))
-        except Exception as exc:  # noqa: BLE001 - surface anything unexpected in the UI
-            log.status = "error"
-            log.message = f"{type(exc).__name__}: {exc}"
-            result["errors"].append(str(exc))
-        finally:
-            log.finished_at = datetime.utcnow()
-            log.reels_synced = result["reels"]
-            session.merge(log)
-            session.commit()
-            if owns_session:
-                session.close()
+            session.rollback()
+            result["errors"].append(f"account insights: {exc}")
 
+        result["ok"] = True
+        log_row.status = "ok"
+        log_row.message = "; ".join(result["notes"] + result["errors"][:5]) or "sync complete"
+
+    except IGError as exc:
+        session.rollback()
+        log_row.status = "error"
+        log_row.message = f"Instagram API error: {exc}"
+        result["errors"].append(str(exc))
+        log.error("Sync failed: %s", exc)
+    except Exception as exc:  # noqa: BLE001 - surface anything unexpected in the UI
+        session.rollback()
+        log_row.status = "error"
+        log_row.message = f"{type(exc).__name__}: {exc}"
+        result["errors"].append(str(exc))
+        log.exception("Sync crashed")
+    finally:
+        try:
+            log_row.finished_at = utcnow()
+            log_row.reels_synced = result["reels"]
+            session.merge(log_row)
+            session.commit()
+        except Exception:  # noqa: BLE001 - the log write must not mask the real error
+            session.rollback()
+            log.exception("Could not write the sync log")
+        if owns_session:
+            session.close()
+        SYNC_LOCK.release()
+
+    log.info("Sync finished ok=%s reels=%s errors=%s", result["ok"], result["reels"],
+             len(result["errors"]))
     return result
 
 
@@ -252,4 +323,4 @@ if __name__ == "__main__":  # python -m app.sync
     from .db import init_db
 
     init_db()
-    print(json.dumps(run_sync(), indent=2, ensure_ascii=False))
+    print(json.dumps(run_sync(wait_for_lock=True), indent=2, ensure_ascii=False))
