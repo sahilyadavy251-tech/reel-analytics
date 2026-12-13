@@ -100,6 +100,11 @@ def test_health(client):
     assert body["ok"] is True and body["db"] == "ok"
 
 
+def test_health_answers_head(client):
+    # Render ke health check aur port scan HEAD bhejte hain
+    assert client.head("/health").status_code == 200
+
+
 def test_connect_redirects_to_meta(client):
     response = client.get("/connect", follow_redirects=False)
     assert response.status_code in (302, 303)

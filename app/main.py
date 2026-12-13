@@ -503,7 +503,7 @@ async def api_status():
     }
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 async def health():
     db_ok = healthcheck()
     try:
