@@ -19,7 +19,7 @@ from .config import settings
 from .db import SessionLocal, init_db
 from .ig_client import IGError
 from .mock import seed_mock
-from .models import Account, AppState, IGAccount, Media, TokenStore
+from .models import Account, AppState, IGAccount, Media, SyncLog, TokenStore
 from .sync import active_account_id, run_sync
 
 BASE_DIR = Path(__file__).parent
@@ -329,8 +329,31 @@ async def sync_get(request: Request):
 async def api_status():
     with SessionLocal() as session:
         conn = connection_state(session)
-    return {"running": _sync_state["running"], "started_at": _sync_state["started_at"],
-            "last_result": _sync_state["last"], "connected": conn["connected"]}
+        active = active_account_id(session)
+        log = (
+            session.execute(select(SyncLog).order_by(SyncLog.id.desc()).limit(1))
+            .scalars()
+            .first()
+        )
+        accounts = session.execute(select(IGAccount)).scalars().all()
+    return {
+        "running": _sync_state["running"],
+        "started_at": _sync_state["started_at"],
+        "last_result": _sync_state["last"],
+        "connected": conn["connected"],
+        "active_account": active,
+        "known_accounts": [{"id": a.id, "username": a.username} for a in accounts],
+        "last_sync_db": (
+            {
+                "at": log.finished_at.isoformat() if log.finished_at else None,
+                "status": log.status,
+                "message": log.message,
+                "reels": log.reels_synced,
+            }
+            if log
+            else None
+        ),
+    }
 
 
 @app.get("/health")
