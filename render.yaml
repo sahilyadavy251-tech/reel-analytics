@@ -1,0 +1,39 @@
+services:
+  - type: web
+    name: reel-analytics
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.0"
+      - key: IG_APP_ID
+        sync: false
+      - key: IG_APP_SECRET
+        sync: false
+      - key: IG_LOGIN_MODE
+        value: instagram
+      - key: IG_HOST
+        value: graph.instagram.com
+      - key: IG_API_VERSION
+        value: v23.0
+      - key: DATABASE_URL
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: DASHBOARD_PASSWORD
+        sync: false
+      - key: SYNC_SECRET
+        generateValue: true
+      - key: ENABLE_SCHEDULER
+        value: "1"
+      - key: SYNC_HOUR
+        value: "6"
+      - key: SYNC_TZ
+        value: Asia/Kolkata
+      - key: MAX_MEDIA
+        value: "200"
+      - key: MOCK
+        value: "0"

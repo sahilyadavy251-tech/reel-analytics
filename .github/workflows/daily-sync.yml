@@ -1,0 +1,16 @@
+name: daily-instagram-sync
+
+on:
+  schedule:
+    # 00:30 UTC = 06:00 IST, roz
+    - cron: "30 0 * * *"
+  workflow_dispatch: {}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hit /sync
+        run: |
+          curl -fsS -m 120 "${{ secrets.APP_URL }}/sync?token=${{ secrets.SYNC_SECRET }}" \
+            -H "Accept: application/json"
