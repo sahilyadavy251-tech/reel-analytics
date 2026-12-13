@@ -1188,7 +1188,10 @@
     if (!host) return;
     host.textContent = "";
     var pts = (rows || []).filter(function(r){ return r.delta !== null && r.delta !== undefined; });
-    if (!pts.length){ host.textContent = "Abhi do din ka data chahiye — ek sync ke baad aayega."; return; }
+    if (!pts.length){
+      host.textContent = "Kal ka sync hone ke baad yahan bars aayenge — change dikhane ke liye do din ka data chahiye.";
+      return;
+    }
     var W = 900, H = 240, P = {t:16, r:8, b:26, l:40};
     var maxAbs = Math.max.apply(null, pts.map(function(p){ return Math.abs(p.delta); })) || 1;
     var svg = el("svg", {viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none"});

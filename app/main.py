@@ -41,7 +41,7 @@ PUBLIC_PATHS = {"/health", "/favicon.ico", "/webhooks/instagram"}
 
 # A sync that has been "running" for longer than this is treated as dead
 # (process killed, redeploy) instead of blocking every future sync.
-STALE_SYNC_SECONDS = 15 * 60
+STALE_SYNC_SECONDS = 10 * 60
 SYNC_STATE_KEY = "sync_state"
 
 # Double-submit CSRF: the token lives in a cookie and in a hidden form field.
@@ -219,6 +219,17 @@ async def lifespan(app: FastAPI):
     init_db()
     log.info("Database ready (%s)", "sqlite" if settings.uses_sqlite else "postgres")
 
+    # Sync thread isi process me chalta hai. Naya process = purana thread gaya,
+    # isliye "running" flag jhooth hai - saaf kar dete hain.
+    try:
+        state = _read_sync_state()
+        if state.get("running"):
+            state["running"] = False
+            _write_sync_state(state)
+            log.info("Cleared a stale sync flag left by the previous process")
+    except Exception:  # noqa: BLE001
+        log.exception("Could not reset sync state at startup")
+
     scheduler = None
     if settings.enable_scheduler:
         try:
@@ -378,7 +389,7 @@ async def dashboard(request: Request, connected: int = 0, syncing: int = 0, erro
             "d": data,
             "conn": conn,
             "connected_flag": bool(connected),
-            "syncing": bool(syncing) or sync_running(),
+            "syncing": sync_running(),
             "error": (error or "")[:300] or None,
             "redirect_uri": _redirect_uri(request),
             "accounts": accounts,
