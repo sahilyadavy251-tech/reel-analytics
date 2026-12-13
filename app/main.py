@@ -166,6 +166,18 @@ def _write_sync_state(state: dict) -> None:
         log.exception("Could not persist sync state")
 
 
+def _sync_progress() -> dict | None:
+    """{done, total} jab sync chal raha ho, warna None."""
+    try:
+        with SessionLocal() as session:
+            row = session.get(AppState, "sync_progress")
+            if row and row.value:
+                return json.loads(row.value)
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
 def sync_running() -> bool:
     state = _read_sync_state()
     if not state.get("running"):
@@ -419,6 +431,7 @@ async def dashboard(request: Request, connected: int = 0, syncing: int = 0, erro
             "conn": conn,
             "connected_flag": bool(connected),
             "syncing": sync_running(),
+            "sync_progress": _sync_progress(),
             "error": (error or "")[:300] or None,
             "redirect_uri": _redirect_uri(request),
             "accounts": accounts,

@@ -465,7 +465,9 @@
       {% endif %}
       {% if syncing %}
         <div class="notice good"><span class="mark2"></span>
-          <span>Sync chal raha hai. Khatam hone tak purana data dikhega, phir page refresh karein.</span></div>
+          <span>Sync chal raha hai{% if sync_progress and sync_progress.total %}
+            — {{ sync_progress.done or 0 }}/{{ sync_progress.total }} reels
+          {% endif %}. Khatam hone tak purana data dikhega, phir page refresh karein.</span></div>
       {% endif %}
       {% if d.last_sync and d.last_sync.status == 'error' %}
         <div class="notice bad"><span class="mark2"></span><span>Sync fail hua: {{ d.last_sync.message }}</span></div>

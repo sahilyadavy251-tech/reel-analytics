@@ -22,6 +22,26 @@ log = get_logger(__name__)
 SYNC_LOCK = threading.Lock()
 
 
+def _progress(done: int | None, total: int | None = None, note: str | None = None) -> None:
+    """Sync ka progress AppState me - dashboard "12/50 reels" dikha sake.
+
+    Apna session use karte hain taaki main transaction (jo poora sync ek
+    saath commit karta hai) kharab na ho.
+    """
+    try:
+        with SessionLocal() as session:
+            row = session.get(AppState, "sync_progress") or AppState(key="sync_progress")
+            if done is None:
+                row.value = None
+            else:
+                row.value = json.dumps({"done": done, "total": total, "note": note,
+                                        "at": utcnow().isoformat(timespec="seconds")})
+            session.merge(row)
+            session.commit()
+    except Exception:  # noqa: BLE001 - progress ek luxury hai, sync iske liye nahi rukna chahiye
+        log.debug("Progress write failed", exc_info=True)
+
+
 def _int(value: Any) -> int | None:
     if value is None:
         return None
@@ -213,6 +233,7 @@ def run_sync(
 
         items = client.list_media(max_items=max_media)
         result["media"] = len(items)
+        _progress(0, len(items))
         today = date.today()
         now = utcnow()
 
@@ -259,6 +280,8 @@ def run_sync(
                     _upsert_snapshot(session, media, insights, today)
                 processed += 1
                 result["reels"] += 1
+                if processed % 5 == 0:
+                    _progress(processed, len(items))
             except IGError as exc:
                 log.warning("Reel %s skipped: %s", item.get("id"), exc)
                 result["errors"].append(f"reel {item.get('id')}: {exc}")
@@ -320,6 +343,7 @@ def run_sync(
         if owns_session:
             session.close()
         SYNC_LOCK.release()
+        _progress(None)
 
     log.info("Sync finished ok=%s reels=%s errors=%s", result["ok"], result["reels"],
              len(result["errors"]))
