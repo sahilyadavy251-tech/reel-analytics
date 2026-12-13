@@ -318,6 +318,28 @@
   .pull-ind.spin .ring{animation:spin .8s linear infinite}
   @keyframes spin{to{transform:rotate(360deg)}}
 
+  /* ---------- reel detail sheet ---------- */
+  tbody tr[data-reel-id]{cursor:pointer}
+  .sheet{position:fixed;inset:0;z-index:70;display:none;align-items:flex-end;justify-content:center}
+  .sheet.on{display:flex}
+  .sheet .backdrop{position:absolute;inset:0;background:rgba(6,10,18,.45);backdrop-filter:blur(2px)}
+  .sheet .panel{
+    position:relative;width:min(560px,100%);max-height:88vh;overflow:auto;
+    background:var(--panel);border:1px solid var(--line);border-radius:18px 18px 0 0;
+    padding:16px 16px calc(20px + env(safe-area-inset-bottom));box-shadow:var(--sh-2);
+    animation:sheetIn .18s ease;
+  }
+  @media (min-width:720px){ .sheet{align-items:center} .sheet .panel{border-radius:16px} }
+  @keyframes sheetIn{from{transform:translateY(12px);opacity:.6}to{transform:none;opacity:1}}
+  .sheet h3{margin:0 0 2px;font-size:14.5px}
+  .sheet .sub2{margin:0 0 12px;color:var(--muted);font-size:12px}
+  .sheet .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .sheet .cell{background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:10px 11px}
+  .sheet .cell .k{font-size:10.5px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--faint)}
+  .sheet .cell .v{font-size:16px;font-weight:650;margin-top:3px}
+  .sheet .close{position:absolute;top:10px;right:12px;border:0;background:transparent;color:var(--muted);
+    font-size:22px;line-height:1;cursor:pointer;padding:6px}
+
   /* ---------- print ---------- */
   @media print{
     .rail,.topbar,.tabbar,.seg,.btn,.table-tools{display:none!important}
@@ -646,7 +668,7 @@
               </thead>
               <tbody>
                 {% for r in d.reels %}
-                <tr data-verdict="{{ r.verdict }}" data-caption="{{ r.caption | lower }}">
+                <tr data-verdict="{{ r.verdict }}" data-caption="{{ r.caption | lower }}" data-reel-id="{{ r.id }}">
                   <td>
                     <div class="reel">
                       {% if r.thumbnail %}
@@ -688,6 +710,11 @@
 
       <!-- ================= COMPARE ================= -->
       <section class="view" id="view-compare" role="tabpanel" aria-labelledby="t-compare">
+        {% if d.compare.scope_date %}
+        <div class="notice"><span class="mark2"></span>
+          <span>Comparison sirf <b>{{ d.compare.scope_date }}</b> ke reels par hai ({{ d.compare.total_compared }} reels) —
+            alag din ki reels compare karna galat hota, purani reel ko zyada waqt mil jata hai.</span></div>
+        {% endif %}
         {% if not d.compare.enough_data %}
         <div class="notice"><span class="mark2"></span>
           <span>Comparison ke liye kam se kam 4 reels chahiye. Abhi {{ d.compare.total_compared }} hain.</span></div>
@@ -700,7 +727,7 @@
             </div>
             <div class="card-body" style="padding:10px 16px 14px">
               {% for r in d.compare.top %}
-              <div style="display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line-2)">
+              <div data-reel-id="{{ r.id }}" style="display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line-2);cursor:pointer">
                 <div style="width:20px;font-weight:650;font-size:11px;color:var(--faint)">{{ loop.index }}</div>
                 <div style="min-width:0;flex:1">
                   <div class="cap">{% if r.permalink %}<a href="{{ r.permalink }}" target="_blank" rel="noopener">{{ r.caption }}</a>{% else %}{{ r.caption }}{% endif %}</div>
@@ -720,7 +747,7 @@
             </div>
             <div class="card-body" style="padding:10px 16px 14px">
               {% for r in d.compare.bottom %}
-              <div style="display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line-2)">
+              <div data-reel-id="{{ r.id }}" style="display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line-2);cursor:pointer">
                 <div style="width:20px;font-weight:650;font-size:11px;color:var(--faint)">{{ loop.index }}</div>
                 <div style="min-width:0;flex:1">
                   <div class="cap">{% if r.permalink %}<a href="{{ r.permalink }}" target="_blank" rel="noopener">{{ r.caption }}</a>{% else %}{{ r.caption }}{% endif %}</div>
@@ -1041,6 +1068,17 @@
   </main>
 </div>
 
+<div class="sheet" id="reel-sheet" aria-hidden="true" role="dialog" aria-modal="true" aria-label="Reel details">
+  <div class="backdrop" data-close="1"></div>
+  <div class="panel">
+    <button class="close" type="button" data-close="1" aria-label="Band karein">×</button>
+    <h3 id="sheet-title">Reel</h3>
+    <p class="sub2" id="sheet-sub"></p>
+    <div class="grid" id="sheet-grid"></div>
+    <div id="sheet-link" style="margin-top:12px"></div>
+  </div>
+</div>
+
 <!-- mobile bottom nav -->
 <nav class="tabbar" aria-label="Views">
   <a href="#overview" data-view="overview" aria-current="page">
@@ -1080,6 +1118,7 @@
   var followerSeries = {{ d.followers.series | tojson }};
   var profileSeries = {{ d.profile.series | tojson }};
   var compareData = {{ d.compare.avg | tojson }};
+  var reelsJson = {{ d.reels | tojson }};
   var MED_SKIP = {{ d.stats.median_skip if d.stats.median_skip is not none else 'null' }};
   var MED_WATCH = {{ d.stats.median_watch if d.stats.median_watch is not none else 'null' }};
   var NS = "http://www.w3.org/2000/svg";
@@ -1500,6 +1539,64 @@
       }
       pulled = 0;
     }, {passive: true});
+  })();
+
+  /* ---------- reel detail sheet ---------- */
+  (function(){
+    var sheet = document.getElementById("reel-sheet");
+    if (!sheet) return;
+    var byId = {};
+    (reelsJson || []).forEach(function(r){ byId[r.id] = r; });
+
+    function fmtNum(v){ return (v === null || v === undefined) ? "—" : Math.round(v).toLocaleString("en-IN"); }
+    function fmtPct(v){ return (v === null || v === undefined) ? "—" : (Math.round(v * 10) / 10) + "%"; }
+
+    function open(id){
+      var r = byId[id];
+      if (!r) return;
+      document.getElementById("sheet-title").textContent = r.caption || "(no caption)";
+      document.getElementById("sheet-sub").textContent =
+        (r.posted_label || "") + " · " + (r.verdict || "");
+      var cells = [
+        ["Views", fmtNum(r.views)],
+        ["Reach", fmtNum(r.reach)],
+        ["Likes", fmtNum(r.likes)],
+        ["Comments", fmtNum(r.comments)],
+        ["Shares", fmtNum(r.shares)],
+        ["Saves", fmtNum(r.saves)],
+        ["Engagement", fmtPct(r.eng_rate)],
+        ["Save rate", fmtPct(r.save_rate)],
+        ["Avg watch", (r.watch_s === null || r.watch_s === undefined) ? "—" : r.watch_s + "s"],
+        ["Skip rate", fmtPct(r.skip_rate)],
+        ["vs median", (r.vs_median === null || r.vs_median === undefined) ? "—" :
+          (r.vs_median >= 0 ? "+" : "") + Math.round(r.vs_median) + "%"],
+        ["Top %", (r.percentile === null || r.percentile === undefined) ? "—" : r.percentile + "%"]
+      ];
+      document.getElementById("sheet-grid").innerHTML = cells.map(function(c){
+        return '<div class="cell"><div class="k">' + c[0] + '</div><div class="v">' + c[1] + '</div></div>';
+      }).join("");
+      document.getElementById("sheet-link").innerHTML = r.permalink
+        ? '<a class="btn sm" href="' + r.permalink + '" target="_blank" rel="noopener">Instagram par kholo</a>'
+        : '';
+      sheet.classList.add("on");
+      sheet.setAttribute("aria-hidden", "false");
+    }
+
+    function close(){
+      sheet.classList.remove("on");
+      sheet.setAttribute("aria-hidden", "true");
+    }
+
+    document.addEventListener("click", function(e){
+      var closer = e.target.closest('[data-close="1"]');
+      if (closer) { close(); return; }
+      var row = e.target.closest("[data-reel-id]");
+      if (row && !e.target.closest("a")) open(row.getAttribute("data-reel-id"));
+    });
+
+    document.addEventListener("keydown", function(e){
+      if (e.key === "Escape") close();
+    });
   })();
 
   /* ---------- keyboard ---------- */

@@ -333,8 +333,29 @@ def _avg(rows: list[dict[str, Any]], key: str) -> float | None:
 
 
 def build_compare(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Din ke 3 sabse strong vs 3 sabse kamzor reels, metric by metric."""
+    """Ek hi din ke 3 sabse strong vs 3 sabse kamzor reels.
+
+    Alag-alag din ki reels compare karna galat hai (purani reel ko zyada
+    waqt mila hota hai), isliye pehle sabse naya din chunte hain jisme
+    kam se kam 4 reels hon. Aisa din na mile to sabhi reels par fallback.
+    """
     with_data = [r for r in rows if r.get("views") is not None]
+
+    by_day: dict[str, list[dict[str, Any]]] = {}
+    for row in with_data:
+        posted = row.get("posted_at")
+        if not posted:
+            continue
+        by_day.setdefault(str(posted)[:10], []).append(row)
+
+    scope_date = None
+    for day in sorted(by_day, reverse=True):
+        if len(by_day[day]) >= 4:
+            scope_date = day
+            break
+    if scope_date:
+        with_data = by_day[scope_date]
+
     ordered = sorted(with_data, key=lambda r: r["views"] or 0, reverse=True)
     top = ordered[:3]
     bottom = ordered[-3:][::-1] if len(ordered) > 3 else []
@@ -352,6 +373,8 @@ def build_compare(rows: list[dict[str, Any]]) -> dict[str, Any]:
         },
         "enough_data": len(ordered) >= 4,
         "total_compared": len(ordered),
+        "scope_date": scope_date,
+        "days_available": len(by_day),
     }
 
 def build_dashboard(session: Session, limit: int = 60, account_id: str | None = None) -> dict[str, Any]:
