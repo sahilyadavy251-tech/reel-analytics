@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import json
 import secrets
 import threading
@@ -18,10 +20,12 @@ from . import oauth
 from .analytics import build_dashboard
 from .config import settings
 from .db import SessionLocal, healthcheck, init_db
+from .engage import handle_webhook_event, set_hidden, reply_to_comment
 from .ig_client import IGError
 from .logging_setup import get_logger, setup_logging
 from .mock import seed_mock
-from .models import Account, AppState, IGAccount, Media, SyncLog, TokenStore
+from .models import (Account, AppState, AutomationLog, AutomationRule, IGAccount,
+                     IGComment, Media, SyncLog, TokenStore)
 from .sync import active_account_id, run_sync, set_active_account
 from . import __version__
 from .timeutil import utcnow
@@ -33,7 +37,7 @@ log = get_logger(__name__)
 
 # Paths that must work without a password: the Render healthcheck and the
 # GitHub Actions keep-alive ping both hit /health.
-PUBLIC_PATHS = {"/health", "/favicon.ico"}
+PUBLIC_PATHS = {"/health", "/favicon.ico", "/webhooks/instagram"}
 
 # A sync that has been "running" for longer than this is treated as dead
 # (process killed, redeploy) instead of blocking every future sync.
@@ -329,6 +333,36 @@ async def dashboard(request: Request, connected: int = 0, syncing: int = 0, erro
         conn = connection_state(session)
         accounts = session.execute(select(IGAccount).order_by(IGAccount.username)).scalars().all()
         accounts = [{"id": a.id, "username": a.username} for a in accounts]
+        comments = [
+            {
+                "id": c.id,
+                "author": c.author,
+                "text": c.text,
+                "created_at": c.created_at.isoformat(timespec="minutes") if c.created_at else None,
+                "hidden": bool(c.hidden),
+                "replied": bool(c.replied_at),
+                "dm_sent": bool(c.dm_sent_at),
+                "media_id": c.media_id,
+            }
+            for c in session.execute(
+                select(IGComment).order_by(IGComment.created_at.desc().nullslast()).limit(12)
+            ).scalars().all()
+        ]
+        rules = [
+            {
+                "id": r.id,
+                "keyword": r.keyword,
+                "match_type": r.match_type,
+                "public_reply": r.public_reply,
+                "dm_text": r.dm_text,
+                "hide_comment": bool(r.hide_comment),
+                "enabled": bool(r.enabled),
+                "hits": r.hits or 0,
+            }
+            for r in session.execute(
+                select(AutomationRule).order_by(AutomationRule.id.desc())
+            ).scalars().all()
+        ]
 
     csrf = _csrf_token(request)
     response = templates.TemplateResponse(
@@ -344,6 +378,11 @@ async def dashboard(request: Request, connected: int = 0, syncing: int = 0, erro
             "accounts": accounts,
             "active_id": active,
             "csrf": csrf,
+            "comments": comments,
+            "rules": rules,
+            "engage": settings.engage_enabled,
+            "automation": settings.automation_enabled,
+            "webhook_ready": bool(settings.ig_webhook_verify_token),
         },
     )
     if not request.cookies.get(CSRF_COOKIE):
@@ -538,6 +577,206 @@ async def health():
         "mode": "mock" if settings.mock else "live",
         "version": __version__,
     }
+
+
+# ------------------------------------------------------- comments & webhooks
+@app.get("/webhooks/instagram")
+async def webhook_verify(request: Request):
+    """Meta ka verification handshake: hub.challenge wapas chahiye."""
+    params = request.query_params
+    if not settings.ig_webhook_verify_token:
+        return Response("verify token not configured", status_code=503)
+    if (params.get("hub.mode") == "subscribe"
+            and secrets.compare_digest(params.get("hub.verify_token", ""),
+                                       settings.ig_webhook_verify_token)):
+        log.info("Instagram webhook verified")
+        return Response(params.get("hub.challenge", ""), media_type="text/plain")
+    log.warning("Webhook verification failed (token mismatch)")
+    return Response("forbidden", status_code=403)
+
+
+def _signature_ok(raw: bytes, header: str | None) -> bool:
+    """X-Hub-Signature-256 = sha256=<hmac of the raw body with the app secret>."""
+    if not header or not header.startswith("sha256=") or not settings.ig_app_secret:
+        return False
+    expected = hmac.new(settings.ig_app_secret.encode(), raw, hashlib.sha256).hexdigest()
+    return secrets.compare_digest(header.split("=", 1)[1], expected)
+
+
+@app.post("/webhooks/instagram")
+async def webhook_receive(request: Request):
+    """Meta events: comments (aur aage messages). 200 turant, kaam background me."""
+    raw = await request.body()
+    if not _signature_ok(raw, request.headers.get("x-hub-signature-256")):
+        log.warning("Webhook rejected: bad signature")
+        return Response("bad signature", status_code=403)
+
+    try:
+        payload = json.loads(raw or b"{}")
+    except ValueError:
+        return Response("bad json", status_code=400)
+
+    changes = []
+    for entry in payload.get("entry") or []:
+        for change in entry.get("changes") or []:
+            changes.append(change)
+
+    def _work(items):
+        with SessionLocal() as session:
+            for change in items:
+                try:
+                    handle_webhook_event(session, change)
+                except Exception:  # noqa: BLE001 - ek event fail ho to baaki chalein
+                    session.rollback()
+                    log.exception("Webhook event failed")
+
+    if changes:
+        threading.Thread(target=_work, args=(changes,), daemon=True, name="webhook-worker").start()
+    return JSONResponse({"received": len(changes)})
+
+
+@app.get("/api/comments")
+async def api_comments(limit: int = 30):
+    limit = max(1, min(limit, 100))
+    with SessionLocal() as session:
+        rows = session.execute(
+            select(IGComment).order_by(IGComment.created_at.desc().nullslast()).limit(limit)
+        ).scalars().all()
+    return JSONResponse([
+        {
+            "id": c.id,
+            "media_id": c.media_id,
+            "author": c.author,
+            "text": c.text,
+            "created_at": c.created_at.isoformat() if c.created_at else None,
+            "hidden": bool(c.hidden),
+            "replied_at": c.replied_at.isoformat() if c.replied_at else None,
+            "dm_sent_at": c.dm_sent_at.isoformat() if c.dm_sent_at else None,
+            "rule_id": c.rule_id,
+        }
+        for c in rows
+    ])
+
+
+@app.post("/comments/{comment_id}/reply")
+async def comment_reply(comment_id: str, request: Request):
+    form = await request.form()
+    if not _csrf_ok(request, form.get(CSRF_FIELD)):
+        return JSONResponse({"error": "csrf token missing or invalid"}, status_code=403)
+    text = (form.get("text") or "").strip()[:2200]
+    if not text:
+        return RedirectResponse("/?error=Reply%20khaali%20hai", status_code=303)
+
+    with SessionLocal() as session:
+        comment = session.get(IGComment, comment_id)
+        if comment is None:
+            return RedirectResponse("/?error=Comment%20nahi%20mila", status_code=303)
+        try:
+            from .sync import get_client
+
+            reply_to_comment(get_client(session), comment_id, text)
+        except Exception as exc:  # noqa: BLE001 - reason dikhado
+            log.warning("Comment reply failed: %s", exc)
+            return RedirectResponse(f"/?error={str(exc)[:150]}", status_code=303)
+        comment.reply_text = text
+        comment.replied_at = utcnow()
+        session.merge(comment)
+        session.commit()
+    return RedirectResponse("/#comments", status_code=303)
+
+
+@app.post("/comments/{comment_id}/hide")
+async def comment_hide(comment_id: str, request: Request):
+    form = await request.form()
+    if not _csrf_ok(request, form.get(CSRF_FIELD)):
+        return JSONResponse({"error": "csrf token missing or invalid"}, status_code=403)
+    with SessionLocal() as session:
+        comment = session.get(IGComment, comment_id)
+        if comment is None:
+            return RedirectResponse("/?error=Comment%20nahi%20mila", status_code=303)
+        target = not bool(comment.hidden)
+        try:
+            from .sync import get_client
+
+            set_hidden(get_client(session), comment_id, target)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Comment hide failed: %s", exc)
+            return RedirectResponse(f"/?error={str(exc)[:150]}", status_code=303)
+        comment.hidden = target
+        session.merge(comment)
+        session.commit()
+    return RedirectResponse("/#comments", status_code=303)
+
+
+@app.post("/rules")
+async def rule_create(request: Request):
+    form = await request.form()
+    if not _csrf_ok(request, form.get(CSRF_FIELD)):
+        return JSONResponse({"error": "csrf token missing or invalid"}, status_code=403)
+    keyword = (form.get("keyword") or "").strip()[:120]
+    if not keyword:
+        return RedirectResponse("/?error=Keyword%20khaali%20hai", status_code=303)
+    with SessionLocal() as session:
+        session.add(
+            AutomationRule(
+                keyword=keyword,
+                match_type=(form.get("match_type") or "contains"),
+                public_reply=(form.get("public_reply") or "").strip() or None,
+                dm_text=(form.get("dm_text") or "").strip() or None,
+                hide_comment=bool(form.get("hide_comment")),
+                enabled=True,
+                hits=0,
+                created_at=utcnow(),
+            )
+        )
+        session.commit()
+    return RedirectResponse("/#comments", status_code=303)
+
+
+@app.post("/rules/{rule_id}/toggle")
+async def rule_toggle(rule_id: int, request: Request):
+    form = await request.form()
+    if not _csrf_ok(request, form.get(CSRF_FIELD)):
+        return JSONResponse({"error": "csrf token missing or invalid"}, status_code=403)
+    with SessionLocal() as session:
+        rule = session.get(AutomationRule, rule_id)
+        if rule:
+            rule.enabled = not bool(rule.enabled)
+            session.merge(rule)
+            session.commit()
+    return RedirectResponse("/#comments", status_code=303)
+
+
+@app.post("/rules/{rule_id}/delete")
+async def rule_delete(rule_id: int, request: Request):
+    form = await request.form()
+    if not _csrf_ok(request, form.get(CSRF_FIELD)):
+        return JSONResponse({"error": "csrf token missing or invalid"}, status_code=403)
+    with SessionLocal() as session:
+        rule = session.get(AutomationRule, rule_id)
+        if rule:
+            session.delete(rule)
+            session.commit()
+    return RedirectResponse("/#comments", status_code=303)
+
+
+@app.get("/api/automation")
+async def api_automation(limit: int = 50):
+    with SessionLocal() as session:
+        rows = session.execute(
+            select(AutomationLog).order_by(AutomationLog.id.desc()).limit(limit)
+        ).scalars().all()
+    return JSONResponse([
+        {
+            "rule_id": r.rule_id,
+            "comment_id": r.comment_id,
+            "action": r.action,
+            "status": r.status,
+            "detail": r.detail,
+            "at": r.created_at.isoformat() if r.created_at else None,
+        }
+        for r in rows
+    ])
 
 
 @app.get("/api/dashboard")

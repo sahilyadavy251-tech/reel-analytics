@@ -115,6 +115,30 @@ class IGClient:
 
         raise last_error or IGError("Instagram API call failed")
 
+    def post(self, path_or_url: str, data: dict[str, Any] | None = None) -> dict[str, Any]:
+        """POST for comment replies and messages (write endpoints)."""
+        url = (path_or_url if path_or_url.startswith("http")
+               else f"https://{self.host}/{self.version}/{path_or_url.lstrip('/')}")
+        payload = dict(data or {})
+        payload.setdefault("access_token", self.access_token)
+        try:
+            response = httpx.post(url, data=payload, timeout=self.timeout)
+        except httpx.HTTPError as exc:
+            raise IGError(f"Network error: {exc}") from exc
+        try:
+            body = response.json()
+        except ValueError as exc:
+            raise IGError(f"Non-JSON response (HTTP {response.status_code})",
+                          status=response.status_code) from exc
+        if isinstance(body, dict) and body.get("error"):
+            err = body["error"]
+            raise IGError(str(err.get("message", "Unknown API error")),
+                          code=err.get("code"), subcode=err.get("error_subcode"),
+                          status=response.status_code)
+        if response.status_code >= 400:
+            raise IGError(f"HTTP {response.status_code}", status=response.status_code)
+        return body
+
     def _retryable(self, exc: IGError) -> bool:
         if exc.status in self.RETRYABLE_STATUS:
             return True

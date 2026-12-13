@@ -427,6 +427,116 @@
     </div>
   </section>
 
+
+  {% if engage %}
+  <section class="card" id="comments">
+    <div class="cardhead">
+      <div>
+        <h2>Comments &amp; automation</h2>
+        <p class="sub" style="margin-bottom:0">
+          Comment aane par public reply, DM (private reply) ya hide — sab official API se.
+          Ek comment par ek hi DM jata hai, aur wo bhi 7 din ke andar.
+        </p>
+      </div>
+      {% if not webhook_ready %}<span class="chip">webhook setup baaki</span>{% endif %}
+    </div>
+
+    {% if not webhook_ready %}
+    <div class="banner bad" style="margin-top:12px"><span class="dot"></span>
+      <span>Render me <code>IG_WEBHOOK_VERIFY_TOKEN</code> set karein, warna Instagram comments bhejega hi nahi.
+        Meta app me webhook URL: <code>https://reel-analytics.onrender.com/webhooks/instagram</code></span></div>
+    {% endif %}
+
+    <div class="obs" style="margin-top:14px">
+      {% for r in rules %}
+      <div class="item {{ 'good' if r.enabled else '' }}">
+        <div class="t">
+          "{{ r.keyword }}" <span class="badge">{{ r.match_type }}</span>
+          <span class="badge">{{ r.hits }} hits</span>
+        </div>
+        <div class="x">
+          {% if r.public_reply %}Reply: {{ r.public_reply }}<br>{% endif %}
+          {% if r.dm_text %}DM: {{ r.dm_text }}<br>{% endif %}
+          {% if r.hide_comment %}Comment hide hoga{% endif %}
+          {% if not r.public_reply and not r.dm_text and not r.hide_comment %}Koi action set nahi hai{% endif %}
+        </div>
+        <div class="actions" style="margin-top:8px">
+          <form method="post" action="/rules/{{ r.id }}/toggle" style="margin:0">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button class="btn" type="submit" style="min-height:32px;padding:5px 10px;font-size:12px">
+              {{ 'Band karein' if r.enabled else 'Chalu karein' }}
+            </button>
+          </form>
+          <form method="post" action="/rules/{{ r.id }}/delete" style="margin:0">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button class="btn ghost" type="submit" style="min-height:32px;padding:5px 10px;font-size:12px">Delete</button>
+          </form>
+        </div>
+      </div>
+      {% endfor %}
+      {% if not rules %}
+      <div class="item"><div class="t">Abhi koi rule nahi</div>
+        <div class="x">Neeche se ek rule banayein — jaise keyword "link" par DM me link bhejna.</div></div>
+      {% endif %}
+    </div>
+
+    <form method="post" action="/rules" style="margin-top:14px;display:grid;gap:8px">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div style="display:grid;gap:8px;grid-template-columns:1fr 1fr">
+        <input name="keyword" placeholder="Keyword (jaise: link)" required
+               style="font:inherit;font-size:13px;padding:9px 11px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--ink)">
+        <select name="match_type" aria-label="Match type"
+                style="font:inherit;font-size:13px;padding:9px 11px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--ink)">
+          <option value="contains">Contains</option>
+          <option value="exact">Exact</option>
+        </select>
+      </div>
+      <input name="public_reply" placeholder="Public reply (optional)"
+             style="font:inherit;font-size:13px;padding:9px 11px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--ink)">
+      <input name="dm_text" placeholder="DM text (optional)"
+             style="font:inherit;font-size:13px;padding:9px 11px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--ink)">
+      <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)">
+        <input type="checkbox" name="hide_comment" value="1"> Comment hide karein (spam ke liye)
+      </label>
+      <button class="btn primary" type="submit" style="justify-self:start">Rule add karein</button>
+    </form>
+
+    <h2 style="margin-top:20px">Naye comments</h2>
+    <p class="sub">Webhook se aaye comments. Reply ya hide seedha yahan se.</p>
+    <div class="obs">
+      {% for c in comments %}
+      <div class="item">
+        <div class="t">@{{ c.author or 'unknown' }}
+          {% if c.hidden %}<span class="badge weak">hidden</span>{% endif %}
+          {% if c.replied %}<span class="badge strong">replied</span>{% endif %}
+          {% if c.dm_sent %}<span class="badge outlier">DM bheja</span>{% endif %}
+        </div>
+        <div class="x">{{ c.text }}</div>
+        <div class="meta" style="margin-top:4px">{{ c.created_at or '' }}</div>
+        <div class="actions" style="margin-top:8px">
+          <form method="post" action="/comments/{{ c.id }}/reply" style="margin:0;display:flex;gap:6px">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input name="text" placeholder="Reply likhein" required
+                   style="font:inherit;font-size:12.5px;padding:7px 9px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);min-width:140px">
+            <button class="btn" type="submit" style="min-height:34px;padding:6px 10px;font-size:12px">Reply</button>
+          </form>
+          <form method="post" action="/comments/{{ c.id }}/hide" style="margin:0">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button class="btn ghost" type="submit" style="min-height:34px;padding:6px 10px;font-size:12px">
+              {{ 'Unhide' if c.hidden else 'Hide' }}
+            </button>
+          </form>
+        </div>
+      </div>
+      {% endfor %}
+      {% if not comments %}
+      <div class="item"><div class="t">Abhi koi comment nahi</div>
+        <div class="x">Webhook set hone ke baad naye comments yahan aayenge.</div></div>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
   <footer>
     <div class="syncrow">
       {% if d.last_sync %}

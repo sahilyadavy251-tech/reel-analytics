@@ -23,6 +23,7 @@ os.environ.setdefault("ENABLE_SCHEDULER", "0")
 # http (not https) so the Secure CSRF cookie is stored by the test client
 os.environ.setdefault("PUBLIC_BASE_URL", "http://testserver")
 os.environ.setdefault("SYNC_SECRET", "test-sync-secret")
+os.environ.setdefault("IG_WEBHOOK_VERIFY_TOKEN", "test-verify-token")
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -164,6 +165,72 @@ def test_unknown_account_switch_refused(client):
     )
     assert response.status_code == 303
     assert "error=" in response.headers["location"]
+
+
+def _sign(body: bytes) -> str:
+    import hashlib
+    import hmac
+
+    return "sha256=" + hmac.new(settings.ig_app_secret.encode(), body, hashlib.sha256).hexdigest()
+
+
+def test_webhook_verification_handshake(client):
+    response = client.get(
+        "/webhooks/instagram",
+        params={"hub.mode": "subscribe", "hub.verify_token": settings.ig_webhook_verify_token,
+                "hub.challenge": "12345"},
+    )
+    assert response.status_code == 200
+    assert response.text == "12345"
+
+
+def test_webhook_rejects_bad_signature(client):
+    body = b'{"entry": []}'
+    response = client.post("/webhooks/instagram", content=body,
+                           headers={"x-hub-signature-256": "sha256=deadbeef"})
+    assert response.status_code == 403
+
+
+def test_webhook_stores_comment(client):
+    import json as _json
+
+    payload = {"entry": [{"changes": [{"field": "comments", "value": {
+        "id": "cmt_1", "text": "link chahiye", "username": "tester",
+        "timestamp": "2026-12-13T06:00:00+0000", "media": {"id": "m1"}}}]}]}
+    body = _json.dumps(payload).encode()
+    response = client.post("/webhooks/instagram", content=body,
+                           headers={"x-hub-signature-256": _sign(body),
+                                    "content-type": "application/json"})
+    assert response.status_code == 200
+
+    import time as _time
+
+    for _ in range(20):
+        rows = client.get("/api/comments").json()
+        if any(r["id"] == "cmt_1" for r in rows):
+            break
+        _time.sleep(0.1)
+    assert any(r["id"] == "cmt_1" for r in rows)
+
+
+def test_rule_create_and_match(client):
+    client.get("/")
+    token = client.cookies.get("ra_csrf")
+    response = client.post("/rules", data={
+        "csrf": token, "keyword": "link", "match_type": "contains",
+        "dm_text": "Ye raha link", "public_reply": "DM bheja",
+    }, follow_redirects=False)
+    assert response.status_code == 303
+
+    from app.engage import match_rule
+    from app.models import AutomationRule
+    from app.db import SessionLocal
+
+    with SessionLocal() as session:
+        rules = session.query(AutomationRule).all()
+    assert rules
+    hit = match_rule(rules, "bhai LINK bhejo")
+    assert hit is not None and hit.keyword == "link"
 
 
 def test_status_endpoint(client):

@@ -62,6 +62,11 @@ class Settings:
     # "instagram" = Business Login for Instagram, "facebook" = Unified Login
     ig_login_mode: str = _s("IG_LOGIN_MODE", "instagram")
     fb_config_id: str = _s("FB_CONFIG_ID")
+    # Comments + DM automation
+    ig_webhook_verify_token: str = _s("IG_WEBHOOK_VERIFY_TOKEN")
+    engage_enabled: bool = _b("ENGAGE_ENABLED", True)
+    automation_enabled: bool = _b("AUTOMATION_ENABLED", True)
+    automation_cooldown_hours: int = _i("AUTOMATION_COOLDOWN_HOURS", 24)
     oauth_scopes: str = _s("OAUTH_SCOPES")
     public_base_url: str = _s("PUBLIC_BASE_URL")
     max_media: int = _i("MAX_MEDIA", 60)
@@ -133,6 +138,11 @@ class Settings:
             found.append(
                 "PUBLIC_BASE_URL is empty - the OAuth redirect URI falls back to the request "
                 "host, which breaks behind a proxy. Set it to the public https URL."
+            )
+        if self.engage_enabled and not self.ig_webhook_verify_token:
+            found.append(
+                "IG_WEBHOOK_VERIFY_TOKEN is empty - Instagram webhook verification will fail, "
+                "so comments/DMs will not arrive."
             )
         if not (self.ig_app_id and self.ig_app_secret):
             found.append("IG_APP_ID / IG_APP_SECRET are empty - the Connect button cannot work.")

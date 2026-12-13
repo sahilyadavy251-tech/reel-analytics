@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (Boolean, Date, DateTime, Float, ForeignKey, Integer, String,
+                        Text, UniqueConstraint)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -126,3 +127,53 @@ class AccountDailyMetric(Base):
     profile_views: Mapped[int | None] = mapped_column(Integer)
     follower_count: Mapped[int | None] = mapped_column(Integer)
     updated_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class IGComment(Base):
+    """Instagram comment, webhook se aaya ya manually fetch kiya."""
+
+    __tablename__ = "ig_comment"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    media_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    account_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    author: Mapped[str | None] = mapped_column(String(128))
+    author_id: Mapped[str | None] = mapped_column(String(64))
+    text: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime)
+    hidden: Mapped[bool | None] = mapped_column(Boolean, default=False)
+    reply_text: Mapped[str | None] = mapped_column(Text)
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime)
+    dm_text: Mapped[str | None] = mapped_column(Text)
+    dm_sent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    rule_id: Mapped[int | None] = mapped_column(Integer)
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class AutomationRule(Base):
+    """Comment keyword -> public reply / DM / hide."""
+
+    __tablename__ = "automation_rule"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    account_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    keyword: Mapped[str] = mapped_column(String(128))
+    match_type: Mapped[str] = mapped_column(String(16), default="contains")  # contains | exact
+    public_reply: Mapped[str | None] = mapped_column(Text)
+    dm_text: Mapped[str | None] = mapped_column(Text)
+    hide_comment: Mapped[bool] = mapped_column(Boolean, default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    hits: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class AutomationLog(Base):
+    __tablename__ = "automation_log"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    rule_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    comment_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    action: Mapped[str] = mapped_column(String(32))  # reply | dm | hide | skip | error
+    status: Mapped[str] = mapped_column(String(16))  # ok | error
+    detail: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime)
